@@ -7,13 +7,53 @@ from the installed 1.8.0-beta.1 baseline: release compatibility and essential
 exits first, then Help now, honest progress labels, resumable help and
 coordinated follow-ups. The implementation checkpoint below is historical.
 
+### Practical-core delivery status
+
+- [x] **P0.1 — Release guard:** prerelease ordering, immutable legacy-tag source
+  checks and the highest-distributed-build floor.
+- [x] **P0.2 — Essential exits:** dismiss stale app-block routes before HOME;
+  keep the policy armed and handle delayed/failed replies.
+- [x] **P0.3 — Foreground zone walkthrough:** verify the named zone commits,
+  tiles-off removes the tile layer, and entry → alert → SOS works on Android.
+  Physical background/reboot acceptance remains open below.
+- [x] **P1.1 — Help now:** fixed SOS entry above all five tabs, PIN-safe access,
+  duplicate-tap protection and narrow/200% text acceptance.
+- [ ] **Source publication:** publish both branches/PRs and retain the priority
+  document with links from the PRs and release record.
+- [ ] **Compatible beta APK:** obtain the original signing keystore, rebuild and
+  verify the signer, then complete the installed-update checks before upload.
+  The downloaded GitHub beta is signed by `7d72b80d…`; this Mac's existing build
+  is signed by `e044c94c…` and cannot update it. Do not upload that local APK.
+- [ ] **Installed-upgrade acceptance:** actual same-signer update without
+  uninstall/data clear, populated history/PIN/preferences, launcher/widget entry
+  and physical protection/TalkBack checks. Never replace the installed beta with
+  the older main data readers.
+- [ ] **P1.2 — Honest progress labels:** confirmed, inferred and unlogged days;
+  exercise completion versus reported outcomes. Preserve original records.
+- [ ] **P1.3 — Resumable help:** restore interrupted support and connect the
+  existing SOS, contact, personal plan and Ride it out tools.
+- [ ] **P1.4 — Coordinated reminders:** one optional follow-up owner, cancel
+  answered prompts, preserve critical alerts, quiet hours and privacy.
+- [ ] **P2 — Later practical work:** finish-later inbox, protection rehearsal,
+  tonight's one-step plan and backup confidence, in that order.
+
+Current feature branch: `coral/1.8-help-now`, stacked on
+`coral/1.8-release-safety` and the complete installed beta source `65a7797`.
+Candidate `1.8.0-beta.2+26702`; recovery state **18**, backup **13**, Android
+minimum API **24**. Validation: **1,384 Flutter tests passed, one env-gated
+real-export skip**, clean analysis, profile walkthrough and debug/release builds.
+The [priority and validation document](docs/PRACTICAL_CORE_PRIORITIES_2026-12-01.md)
+is retained as the detailed delivery record. Unchecked work is not implemented.
+
+## Historical execution queue — 27 October 2026
+
 Updated 27 October 2026. This is the execution queue for the
 [D1–D8 plan](docs/DELIVERY_ACTION_PLAN_2026-10-27.md),
 [SOPs](docs/DELIVERY_SOPS.md) and
 [acceptance matrix](docs/DELIVERY_VERIFICATION_MATRIX.md).
 Feature IDs remain F01–F60; work packages below can contain overlapping fixes.
 
-## Current work and branch policy
+## Historical branch checkpoint
 
 - Current branch: `9112-deviant/p0-app-lock-activation`.
 - Candidate app/build: `1.3.0+4005`; state 13 and backup 8 are unchanged.

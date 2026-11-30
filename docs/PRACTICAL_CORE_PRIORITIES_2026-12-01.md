@@ -129,3 +129,29 @@ Before distributing, complete the actual APK/signer inventory, same-signer
 in-place legacy/beta upgrade, real launcher/widget entry, physical protection
 and screen-off/reboot checks, and TalkBack acceptance in `RELEASING.md`. The
 conservative development code floor is not an inventory of the user's phone.
+
+## GitHub publication follow-up — 1 December 2026
+
+The original priority list and validation record above are retained. The user
+requested publication of the branches/PRs, TODOs and a GitHub release.
+
+The published `v1.8.0-beta.1` universal APK was downloaded directly from its
+GitHub release and verified against GitHub's SHA-256 digest:
+`42ae65f79e2dc5d19d5b923112873e1fd17eeb5a26be2aeb610b672c06a44551`.
+Its actual code is **22700**, minimum SDK **24**, package `com.nolean.no_lean`.
+Its signing certificate is
+`7d72b80dfc2af4b523e21c5779b4363f1b5add5b2b419b01ff0361f476390ec5`.
+This differs from the local candidate certificate recorded above. The existing
+local APK is therefore **not an in-place update** for that published beta and
+must not be distributed as one. A larger version code cannot fix the signer.
+
+The original signing keystore is required to publish a compatible APK. No
+replacement key, package rename, uninstall, data clear or signing transition is
+authorized by this release request. Source/PR/TODO publication can proceed while
+the compatible APK and installed-upgrade gates remain open.
+
+The local Git CLI is authenticated as `abhranilpaul-coralerp`, which received a
+repository write-permission denial. The connected GitHub account is the owner
+`abhranilp1998`; publication uses its Git-data/PR APIs. Source trees must match
+the verified local trees byte-for-byte. Original local commits are preserved
+when recording the API-created publication commits.
