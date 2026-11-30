@@ -151,7 +151,9 @@ authorized by this release request. Source/PR/TODO publication can proceed while
 the compatible APK and installed-upgrade gates remain open.
 
 The local Git CLI is authenticated as `abhranilpaul-coralerp`, which received a
-repository write-permission denial. The connected GitHub account is the owner
-`abhranilp1998`; publication uses its Git-data/PR APIs. Source trees must match
-the verified local trees byte-for-byte. Original local commits are preserved
-when recording the API-created publication commits.
+repository write-permission denial. The connected GitHub account identifies the
+owner `abhranilp1998`, but its Git-data write also returned HTTP 403, "Resource
+not accessible by integration". The account metadata's push permission does not
+grant this integration contents-write access. No remote branch, PR, tag or
+release has been created by these failed attempts. Publication needs an
+owner-authorized Git connection; the verified local commits remain intact.
