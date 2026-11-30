@@ -77,7 +77,10 @@ class FakeAppLockGateway implements AppLockGateway {
   }
 
   @override
-  Future<void> goHome() async => homes++;
+  Future<void> goHome() async {
+    homes++;
+    pending.clear();
+  }
 
   @override
   Future<List<AppBlockRequest>> drainBlockRequests() async {

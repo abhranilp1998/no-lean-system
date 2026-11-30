@@ -50,6 +50,11 @@ void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('key screens', (tester) async {
+    // IntegrationTest does not register the test keyboard automatically.
+    // Without this, enterText can target no client in profile builds, leaving
+    // the required name empty and making a valid save look broken.
+    tester.testTextInput.register();
+    addTearDown(tester.testTextInput.unregister);
     SharedPreferences.setMockInitialValues({});
     final now = DateTime.now();
     final start = now.subtract(const Duration(days: 12));
@@ -159,6 +164,7 @@ void main() {
     await _settle(tester, 3);
     await tester.tap(entry);
     await _waitFor(tester, find.byKey(const ValueKey('zones-map')));
+    await tester.tap(find.byKey(const ValueKey('zones-locate')));
     await _settle(tester, 8);
     await binding.takeScreenshot('03_map');
 
@@ -168,14 +174,38 @@ void main() {
       find.byKey(const ValueKey('zone-name')),
       'Park Street',
     );
-    await tester.tap(find.byKey(const ValueKey('zone-radius-200')));
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('zone-name')))
+          .controller!
+          .text,
+      'Park Street',
+    );
+    await tester.ensureVisible(find.byKey(const ValueKey('zone-radius-300')));
+    await tester.tap(find.byKey(const ValueKey('zone-radius-300')));
     await tester.pump();
+    await tester.ensureVisible(find.byKey(const ValueKey('zone-save')));
     await tester.tap(find.byKey(const ValueKey('zone-save')));
+    await _settle(tester, 6);
+    await binding.takeScreenshot('03b_after_zone_save');
+    expect(
+      recovery.zones,
+      hasLength(1),
+      reason: 'Zone save must commit locally',
+    );
+    expect(recovery.zones.single.name, 'Park Street');
+    expect(recovery.zones.single.radiusMeters, 300);
+    await tester.scrollUntilVisible(
+      find.text('1/20 ARMED'),
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
     await _waitFor(tester, find.text('1/20 ARMED'));
     await _settle(tester, 8);
     await binding.takeScreenshot('04_map_zone');
 
     // Tiles off: grid only, no tile layer, no attribution, no network.
+    await tester.ensureVisible(find.byKey(const ValueKey('map-tiles-toggle')));
     await tester.tap(find.byKey(const ValueKey('map-tiles-toggle')));
     await _waitFor(tester, find.text('TILES OFF // NO NETWORK'));
     expect(find.byKey(const ValueKey('osm-tiles')), findsNothing);

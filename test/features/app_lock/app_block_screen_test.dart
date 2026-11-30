@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,6 +18,17 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/fake_app_lock_gateway.dart';
 import '../../support/recovery_fakes.dart';
+
+class _DelayedHomeGateway extends FakeAppLockGateway {
+  final reply = Completer<void>();
+
+  @override
+  Future<void> goHome() async {
+    homes++;
+    pending.clear();
+    await reply.future;
+  }
+}
 
 void main() {
   const chat = LockedApp(packageName: 'com.example.chat', label: 'Chat');
@@ -50,11 +63,12 @@ void main() {
     int budget = 3,
     String? pin,
     List<Uri>? dialed,
+    FakeAppLockGateway? gatewayOverride,
   }) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.6;
     addTearDown(tester.view.reset);
-    final gateway = FakeAppLockGateway();
+    final gateway = gatewayOverride ?? FakeAppLockGateway();
     final lock = FakeRelapseLock();
     final container = ProviderContainer(
       overrides: [
@@ -149,6 +163,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(gateway.homes, 1);
     expect(find.byKey(const ValueKey('app-block-screen')), findsNothing);
+  });
+
+  testWidgets('Go home closes the block before a delayed launcher reply', (
+    tester,
+  ) async {
+    final gateway = _DelayedHomeGateway();
+    final (container, _, _) = await pump(tester, gatewayOverride: gateway);
+    final recovery = container.read(recoveryProvider);
+    final before = recovery.appLockPolicy;
+    await tapKey(tester, 'app-block-home');
+    await tester.pumpAndSettle();
+    expect(gateway.homes, 1);
+    expect(find.byKey(const ValueKey('app-block-screen')), findsNothing);
+    // Android may pause the engine before replying. Returning must not expose
+    // the abandoned block page, grant an unlock or loosen the policy.
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.text('open'), findsOneWidget);
+    expect(gateway.grants, isEmpty);
+    expect(unlocks(container), isEmpty);
+    expect(recovery.appLockPolicy, same(before));
+    gateway.reply.complete();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a failed launcher reply cannot restore the old block page', (
+    tester,
+  ) async {
+    final gateway = _DelayedHomeGateway();
+    final (container, _, _) = await pump(tester, gatewayOverride: gateway);
+    await tapKey(tester, 'app-block-home');
+    await tester.pumpAndSettle();
+    gateway.reply.completeError(StateError('Synthetic launcher failure'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('app-block-screen')), findsNothing);
+    expect(gateway.grants, isEmpty);
+    expect(unlocks(container), isEmpty);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('I need this app: reason, 30 s mindful wait with own reasons, '

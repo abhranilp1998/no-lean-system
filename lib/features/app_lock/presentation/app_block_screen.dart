@@ -53,6 +53,7 @@ class _AppBlockScreenState extends ConsumerState<AppBlockScreen> {
   int _remaining = 0;
   Timer? _timer;
   bool _busy = false;
+  bool _goingHome = false;
   String? _error;
 
   AppBlockRequest get _request => widget.request;
@@ -77,9 +78,25 @@ class _AppBlockScreenState extends ConsumerState<AppBlockScreen> {
   }
 
   Future<void> _goHome() async {
+    if (_goingHome) return;
+    _goingHome = true;
     _timer?.cancel();
-    await ref.read(appLockGatewayProvider).goHome();
-    if (mounted) Navigator.of(context).pop();
+    final gateway = ref.read(appLockGatewayProvider);
+    final navigator = Navigator.of(context);
+    // Android can pause the engine before its launcher reply reaches Dart.
+    // Abandon this route first; a late reply must never pop a newer screen.
+    navigator.pop();
+    try {
+      await gateway.goHome();
+    } catch (_) {
+      if (navigator.mounted) {
+        AppNotice.show(
+          navigator.context,
+          'Could not open the phone home screen. You are back in NO LEAN.',
+          type: AppNoticeType.error,
+        );
+      }
+    }
   }
 
   Future<void> _openSos() async {

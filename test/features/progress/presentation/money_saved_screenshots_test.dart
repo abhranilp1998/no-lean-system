@@ -13,16 +13,15 @@ import 'package:no_lean/features/recovery/domain/recovery_event.dart';
 import 'package:no_lean/features/settings/presentation/money_saved_dialogs.dart';
 
 /// Renders money-saved UI with the Flutter test renderer (no emulator).
-/// Writes to /workspace/money-saved-screens, or NO_LEAN_CAPTURE_DIR if set.
+/// Writes only when NO_LEAN_CAPTURE_DIR is set, like the other capture fixtures.
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  final dir =
-      Platform.environment['NO_LEAN_CAPTURE_DIR'] ??
-      '/workspace/money-saved-screens';
+  final dir = Platform.environment['NO_LEAN_CAPTURE_DIR'];
   final key = GlobalKey();
 
   setUpAll(() async {
+    if (dir == null) return;
     for (final family in ['NoLeanDisplay', 'NoLeanMono']) {
       await (FontLoader(
         family,
@@ -109,13 +108,14 @@ void main() {
       );
       final image = await boundary.toImage(pixelRatio: 1.5);
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
-      await Directory(dir).create(recursive: true);
+      await Directory(dir!).create(recursive: true);
       await File('$dir/$name.png').writeAsBytes(data!.buffer.asUint8List());
       image.dispose();
     });
   }
 
   testWidgets('capture money saved screens', (tester) async {
+    if (dir == null) return;
     await shoot(
       tester,
       name: '01_prompt_no_spend_set',

@@ -31,6 +31,7 @@ class _ControlledGateway extends FakeAppLockGateway {
   Completer<AppLockResult>? nextApply;
   Completer<AppLockResult>? nextDisable;
   Completer<AppLockStatus>? nextStatus;
+  Completer<void>? nextHome;
   void Function(Map<String, Object?>)? changeAppliedConfig;
   int statusReads = 0;
 
@@ -62,6 +63,14 @@ class _ControlledGateway extends FakeAppLockGateway {
     nextStatus = null;
     if (pending != null) return pending.future;
     return currentStatus;
+  }
+
+  @override
+  Future<void> goHome() async {
+    await super.goHome();
+    final pending = nextHome;
+    nextHome = null;
+    if (pending != null) await pending.future;
   }
 }
 
@@ -130,6 +139,44 @@ Future<ProviderContainer> _pumpHost(
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  testWidgets('a late Go home reply cannot pop a fresh block request', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.6;
+    addTearDown(tester.view.reset);
+    final reply = Completer<void>();
+    final gateway = _ControlledGateway()
+      ..applyResult = const AppLockResult.ok()
+      ..nextHome = reply;
+    final container = await _pumpHost(tester, gateway);
+    const request = AppBlockRequest(
+      packageName: 'com.example.payment',
+      label: 'Payment',
+    );
+    gateway.pushBlock(request);
+    await tester.pumpAndSettle();
+    final home = find.byKey(const ValueKey('app-block-home'));
+    await tester.ensureVisible(home);
+    await tester.tap(home);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('app-block-screen')), findsNothing);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('app-block-screen')), findsNothing);
+    // Opening the selected app again must still enforce the unchanged policy.
+    gateway.pushBlock(request);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('app-block-screen')), findsOneWidget);
+    reply.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('app-block-screen')), findsOneWidget);
+    expect(gateway.grants, isEmpty);
+    expect(container.read(recoveryProvider).appLockPolicy.enabled, isTrue);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('unsupported platforms stay quiet instead of reporting an '
       'Android update failure', (tester) async {

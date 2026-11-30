@@ -48,6 +48,11 @@ class AppLockChannel(private val activity: Activity, messenger: BinaryMessenger)
                         }
                     }
                     "goHome" -> {
+                        // These requests belong to the prompt the user just
+                        // left. Do not replay it when NO LEAN is reopened.
+                        // Policy and temporary grants are deliberately intact.
+                        AppLockConfig.prefs(activity).edit()
+                            .remove(AppLockConfig.KEY_PENDING_BLOCKS).commit()
                         activity.startActivity(
                             Intent(Intent.ACTION_MAIN)
                                 .addCategory(Intent.CATEGORY_HOME)
