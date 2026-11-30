@@ -2,26 +2,53 @@ import 'dart:io';
 
 /// App releases are independent of recovery-state and backup schema versions.
 class ReleaseVersion implements Comparable<ReleaseVersion> {
-  const ReleaseVersion(this.major, this.minor, this.patch, this.build);
+  const ReleaseVersion(
+    this.major,
+    this.minor,
+    this.patch,
+    this.build, {
+    this.prerelease,
+  });
 
   final int major;
   final int minor;
   final int patch;
   final int build;
+  final String? prerelease;
   static const maxBuild = 2100000000;
 
   factory ReleaseVersion.parse(String input) {
     final match = RegExp(
-      r'^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\+([1-9]\d*)$',
+      r'^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?\+([1-9]\d*)$',
     ).firstMatch(input);
     if (match == null) {
-      throw FormatException('Expected MAJOR.MINOR.PATCH+BUILD, got $input.');
+      throw FormatException(
+        'Expected MAJOR.MINOR.PATCH[-PRERELEASE]+BUILD, got $input.',
+      );
     }
-    final parts = [for (var i = 1; i <= 4; i++) int.parse(match.group(i)!)];
-    if (parts[3] > maxBuild) {
+    final prerelease = match.group(4);
+    if (prerelease != null &&
+        prerelease
+            .split('.')
+            .any(
+              (part) =>
+                  _numeric(part) && part.length > 1 && part.startsWith('0'),
+            )) {
+      throw const FormatException(
+        'Numeric prerelease identifiers cannot have leading zeroes.',
+      );
+    }
+    final build = int.parse(match.group(5)!);
+    if (build > maxBuild) {
       throw const FormatException('Build number exceeds the Android limit.');
     }
-    return ReleaseVersion(parts[0], parts[1], parts[2], parts[3]);
+    return ReleaseVersion(
+      int.parse(match.group(1)!),
+      int.parse(match.group(2)!),
+      int.parse(match.group(3)!),
+      build,
+      prerelease: prerelease,
+    );
   }
 
   factory ReleaseVersion.fromPubspec(String content) {
@@ -35,7 +62,8 @@ class ReleaseVersion implements Comparable<ReleaseVersion> {
     return ReleaseVersion.parse(matches.single.group(1)!);
   }
 
-  String get name => '$major.$minor.$patch';
+  String get _coreName => '$major.$minor.$patch';
+  String get name => '$_coreName${prerelease == null ? '' : '-$prerelease'}';
   String get tag => 'v$this';
 
   @override
@@ -52,7 +80,26 @@ class ReleaseVersion implements Comparable<ReleaseVersion> {
       final difference = pair.$1.compareTo(pair.$2);
       if (difference != 0) return difference;
     }
-    return 0;
+    final own = prerelease;
+    final prior = other.prerelease;
+    if (own == prior) return 0;
+    if (own == null) return 1;
+    if (prior == null) return -1;
+    final left = own.split('.');
+    final right = prior.split('.');
+    for (var i = 0; i < left.length && i < right.length; i++) {
+      final a = left[i];
+      final b = right[i];
+      if (a == b) continue;
+      final aNumeric = _numeric(a);
+      final bNumeric = _numeric(b);
+      if (aNumeric && bNumeric) {
+        return BigInt.parse(a).compareTo(BigInt.parse(b));
+      }
+      if (aNumeric != bNumeric) return aNumeric ? -1 : 1;
+      return a.compareTo(b);
+    }
+    return left.length.compareTo(right.length);
   }
 
   void requireNewerThan(ReleaseVersion previous) {
@@ -71,10 +118,60 @@ class ReleaseVersion implements Comparable<ReleaseVersion> {
       'patch' => '$major.$minor.${patch + 1}',
       'minor' => '$major.${minor + 1}.0',
       'major' => '${major + 1}.0.0',
-      _ => throw ArgumentError('Choose build, patch, minor, or major.'),
+      'prerelease' => _nextPrerelease(),
+      'release' when prerelease != null => _coreName,
+      _ => throw ArgumentError(
+        'Choose build, patch, minor, major, prerelease, or release '
+        '(promotion requires a prerelease).',
+      ),
     };
     return ReleaseVersion.parse('$nextName+$nextBuild');
   }
+
+  String _nextPrerelease() {
+    final current = prerelease;
+    if (current == null) {
+      throw StateError('Set a prerelease version before incrementing it.');
+    }
+    final parts = current.split('.');
+    if (_numeric(parts.last)) {
+      parts[parts.length - 1] = '${BigInt.parse(parts.last) + BigInt.one}';
+    } else {
+      parts.add('1');
+    }
+    return '$_coreName-${parts.join('.')}';
+  }
+
+  static bool _numeric(String value) => RegExp(r'^\d+$').hasMatch(value);
+}
+
+class TaggedRelease {
+  const TaggedRelease(this.tag, this.version);
+
+  final String tag;
+  final ReleaseVersion version;
+}
+
+/// Legacy tags often omit BUILD, or name a test release differently from its
+/// pubspec. Read the immutable source rather than silently ignoring those APKs.
+/// A broken/mismatched source tag fails closed so a candidate cannot undercut it.
+Future<List<TaggedRelease>> readTaggedReleases(
+  Future<String> Function(List<String>) git,
+) async {
+  final tags = await git(['tag', '--list', 'v*']);
+  final releases = <TaggedRelease>[];
+  for (final tag in tags.split('\n').where((tag) => tag.isNotEmpty)) {
+    final version = ReleaseVersion.fromPubspec(
+      await git(['show', '$tag:pubspec.yaml']),
+    );
+    if (tag.contains('+') &&
+        ReleaseVersion.parse(tag.substring(1)).toString() !=
+            version.toString()) {
+      throw StateError('Tag $tag disagrees with its pubspec version $version.');
+    }
+    releases.add(TaggedRelease(tag, version));
+  }
+  return releases;
 }
 
 Future<String> _git(List<String> arguments) async {
@@ -85,17 +182,6 @@ Future<String> _git(List<String> arguments) async {
   return (result.stdout as String).trim();
 }
 
-Future<List<ReleaseVersion>> _releases() async {
-  final tags = await _git(['tag', '--list', 'v*']);
-  final releases = <ReleaseVersion>[];
-  for (final tag in tags.split('\n').where((tag) => tag.isNotEmpty)) {
-    // Legacy tags without a build number cannot establish Android ordering.
-    if (!tag.contains('+')) continue;
-    releases.add(ReleaseVersion.parse(tag.substring(1).trim()));
-  }
-  return releases;
-}
-
 Future<void> main(List<String> arguments) async {
   try {
     if (arguments.isEmpty ||
@@ -103,24 +189,44 @@ Future<void> main(List<String> arguments) async {
       throw ArgumentError(
         'Usage: dart tool/release_version.dart '
         'check [--base-ref=REF] [--tag=TAG] | '
-        'bump build|patch|minor|major | tag',
+        'bump build|patch|minor|major|prerelease|release | tag '
+        '[--highest-distributed-build=CODE]',
       );
+    }
+    var distributedBuild = 0;
+    final args = <String>[];
+    for (final argument in arguments) {
+      if (argument.startsWith('--highest-distributed-build=')) {
+        final raw = argument.substring('--highest-distributed-build='.length);
+        if (distributedBuild != 0 || !RegExp(r'^[1-9]\d*$').hasMatch(raw)) {
+          throw ArgumentError('Provide one positive distributed APK build.');
+        }
+        distributedBuild = int.parse(raw);
+        if (distributedBuild > ReleaseVersion.maxBuild) {
+          throw ArgumentError(
+            'Distributed APK build exceeds the Android limit.',
+          );
+        }
+      } else {
+        args.add(argument);
+      }
     }
     final pubspec = File('pubspec.yaml');
     final content = await pubspec.readAsString();
     var version = ReleaseVersion.fromPubspec(content);
-    final releases = await _releases();
-    final command = arguments.first;
+    final releases = await readTaggedReleases(_git);
+    final command = args.first;
 
     if (command == 'bump') {
-      if (arguments.length != 2) throw ArgumentError('Specify a bump level.');
+      if (args.length != 2) throw ArgumentError('Specify a bump level.');
       final highest = releases.fold<int>(
-        version.build,
-        (best, release) => release.build > best ? release.build : best,
+        distributedBuild > version.build ? distributedBuild : version.build,
+        (best, release) =>
+            release.version.build > best ? release.version.build : best,
       );
-      version = version.bump(arguments[1], highestBuild: highest);
+      version = version.bump(args[1], highestBuild: highest);
       for (final release in releases) {
-        version.requireNewerThan(release);
+        version.requireNewerThan(release.version);
       }
       await pubspec.writeAsString(
         content.replaceFirst(
@@ -133,7 +239,7 @@ Future<void> main(List<String> arguments) async {
     }
 
     String? checkedTag;
-    for (final argument in arguments.skip(1)) {
+    for (final argument in args.skip(1)) {
       if (command == 'check' && argument.startsWith('--base-ref=')) {
         final ref = argument.substring('--base-ref='.length);
         final commit = await _git([
@@ -148,8 +254,9 @@ Future<void> main(List<String> arguments) async {
         version.requireNewerThan(previous);
       } else if (command == 'check' && argument.startsWith('--tag=')) {
         checkedTag = argument.substring('--tag='.length);
-        if (checkedTag != version.tag) {
-          throw StateError('Tag $checkedTag must match ${version.tag}.');
+        final tagged = releases.where((r) => r.tag == checkedTag).firstOrNull;
+        if (tagged == null || tagged.version.toString() != version.toString()) {
+          throw StateError('Tag $checkedTag must contain pubspec $version.');
         }
         final tagCommit = await _git(['rev-parse', '$checkedTag^{commit}']);
         if (tagCommit != await _git(['rev-parse', 'HEAD'])) {
@@ -161,7 +268,13 @@ Future<void> main(List<String> arguments) async {
     }
     for (final release in releases) {
       if (release.tag == checkedTag) continue;
-      version.requireNewerThan(release);
+      version.requireNewerThan(release.version);
+    }
+    if (version.build <= distributedBuild) {
+      throw StateError(
+        '$version must use a build greater than distributed APK code '
+        '$distributedBuild (including ABI offsets and manual overrides).',
+      );
     }
 
     if (command == 'tag') {

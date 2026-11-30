@@ -1,5 +1,12 @@
 # NO LEAN prioritized TODO
 
+## Current priority — 1 December 2026
+
+Follow [the practical core priorities](docs/PRACTICAL_CORE_PRIORITIES_2026-12-01.md)
+from the installed 1.8.0-beta.1 baseline: release compatibility and essential
+exits first, then Help now, honest progress labels, resumable help and
+coordinated follow-ups. The implementation checkpoint below is historical.
+
 Updated 27 October 2026. This is the execution queue for the
 [D1–D8 plan](docs/DELIVERY_ACTION_PLAN_2026-10-27.md),
 [SOPs](docs/DELIVERY_SOPS.md) and

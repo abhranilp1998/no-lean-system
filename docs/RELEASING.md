@@ -1,6 +1,8 @@
 # Release versioning and safe upgrades
 
-`pubspec.yaml` is the authoritative app version: `MAJOR.MINOR.PATCH+BUILD`.
+`pubspec.yaml` is the authoritative app version:
+`MAJOR.MINOR.PATCH[-PRERELEASE]+BUILD` (for example,
+`1.8.0-beta.1+22700`).
 Android inherits the public `versionName` and integer `versionCode` from Flutter.
 Settings already displays both as `VERSION 1.1.0 (3)`, for example; Android App
 Info may only display the public version. Never infer the build from App Info.
@@ -10,8 +12,9 @@ major releases for deliberate product compatibility changes. Increase BUILD for
 every distributed APK, including rebuilds and test releases using this package.
 Do not derive it from commit count or restart numbering on a new branch.
 
-The app version, `RecoveryController.stateVersion` (currently 13), and
-`BackupService.currentBackupVersion` (currently 8) are separate contracts.
+The installed 1.8 beta uses recovery state **18** and backup format **13**.
+The app version, `RecoveryController.stateVersion`, and
+`BackupService.currentBackupVersion` are separate contracts.
 A UI fix does not require a data migration. Change a schema version only when
 its stored format changes, with explicit migrations and round-trip fixtures.
 
@@ -42,17 +45,30 @@ its stored format changes, with explicit migrations and round-trip fixtures.
    build above the installed code before switching layouts. Preview is a
    separate package with independent ordering/signing.
 
-3. On the release PR branch, prepare a version. The tool selects a build above
-   the current pubspec and every fetched `vMAJOR.MINOR.PATCH+BUILD` tag:
+3. On the release PR branch, prepare a version. The tool reads the immutable
+   `pubspec.yaml` at **every `v*` tag**, including older buildless names such as
+   `v1.6.1-companion` and `v1.8.0-beta.1`. Canonical tags containing `+BUILD`
+   must agree with their source. An unreadable/mismatched tag stops allocation.
+   Pass the highest actual distributed APK code, including ABI offsets and any
+   manual overrides, to both allocation and checking:
 
    ```sh
-   dart tool/release_version.dart bump patch
-   dart tool/release_version.dart check --base-ref=origin/main
+   dart tool/release_version.dart bump prerelease --highest-distributed-build=26700
+   dart tool/release_version.dart check --base-ref=origin/main --highest-distributed-build=26700
    ```
 
-   Choose `minor`, `major`, or `build` where appropriate. If a distributed APK
-   has a higher build than the repository knows, set the pubspec build above it
-   before validation. Do not pass ad-hoc `--build-name` or `--build-number`
+   Here `26700` is an **example conservative reservation floor**: beta source
+   code 22700 plus the largest documented split-ABI offset 4000. It is not an
+   inspected phone/APK value. Replace it with a higher code if the actual
+   distribution inventory requires one. Git cannot discover APKs distributed
+   outside its tagged source or their manually overridden version codes.
+
+   `prerelease` increments `beta.1` to `beta.2`; `build` retains that public
+   name; `release` promotes a prerelease to its stable core (beta → 1.8.0).
+   `patch`, `minor` and `major` select the next stable version. Public versions
+   follow SemVer prerelease ordering; every selected build must also increase.
+   A source-only check without the distributed-code flag is not approval to
+   distribute an APK. Do not pass ad-hoc `--build-name` or `--build-number`
    overrides to a release build; they detach the APK from its reviewed version.
 
 4. Run analysis, tests, Android builds, and the upgrade checks below. Review and
@@ -118,7 +134,15 @@ Rollback means a corrective release with a higher BUILD that can still read the
 newest stored schema. Installing an old binary that interprets newer state as
 corrupt can erase active history.
 
-## State version 13 and backup version 8
+## State version 18 and backup version 13
+
+The beta's v18/v13 readers must remain present in every corrective release.
+Versions 14–18 add personal letters/widget preferences, companion state,
+data corrections and sealed personal notes. Missing newer optional fields take
+safe defaults; every older supported state/backup still needs migration and
+round-trip tests. Never replace the installed beta with the older main readers.
+The following paragraphs describe the original file-storage transition and
+the v2–v13/v1–v8 contracts that later readers continue to accept.
 
 The app now commits history to `recovery/current.json` in application support
 storage using a flushed, verified temporary file and rename. `previous.json`
