@@ -151,6 +151,17 @@ void main() {
     expect(dismiss, findsNothing);
     await binding.takeScreenshot('01_dashboard');
 
+    final helpNow = find.byKey(const ValueKey('shell-help-now'));
+    expect(helpNow.hitTestable(), findsOneWidget);
+    final lastDoseBeforeHelp = recovery.lastDose;
+    await tester.tap(helpNow);
+    await _waitFor(tester, find.byKey(const ValueKey('sos-screen')));
+    await _settle(tester, 4);
+    expect(recovery.lastDose, lastDoseBeforeHelp);
+    await binding.takeScreenshot('01b_help_now_sos');
+    await _leaveSos(tester);
+    expect(helpNow.hitTestable(), findsOneWidget);
+
     await tester.tap(find.text('Progress'));
     await _settle(tester);
     final chart = find.byKey(const ValueKey('money-chart'));

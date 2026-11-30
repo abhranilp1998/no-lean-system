@@ -238,9 +238,14 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen> {
                   Row(
                     children: [
                       const SizedBox(width: 48),
-                      const Spacer(),
-                      const StatusPill(label: 'SYSTEM OVERRIDE', color: red),
-                      const Spacer(),
+                      const Expanded(
+                        child: Center(
+                          child: StatusPill(
+                            label: 'SYSTEM OVERRIDE',
+                            color: red,
+                          ),
+                        ),
+                      ),
                       IconButton(
                         key: const ValueKey('sos-close'),
                         tooltip: canExit ? 'Leave SOS' : null,
@@ -363,21 +368,22 @@ class _StageProgress extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 8),
-          Row(
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            spacing: 12,
+            runSpacing: 8,
             children: [
               for (final stage in SosStage.values)
-                Expanded(
-                  child: Text(
-                    '${stage.index + 1} ${stage.label}',
-                    textAlign: TextAlign.center,
-                    style: microStyle.copyWith(
-                      fontSize: 8.5,
-                      color: stage == flow.stage
-                          ? red
-                          : stage.index < flow.stage.index
-                          ? toxic
-                          : muted,
-                    ),
+                Text(
+                  '${stage.index + 1} ${stage.label}',
+                  textAlign: TextAlign.center,
+                  style: microStyle.copyWith(
+                    fontSize: 8.5,
+                    color: stage == flow.stage
+                        ? red
+                        : stage.index < flow.stage.index
+                        ? toxic
+                        : muted,
                   ),
                 ),
             ],

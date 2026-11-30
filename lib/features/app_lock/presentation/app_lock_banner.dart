@@ -191,17 +191,12 @@ class ShieldStatusPill extends ConsumerWidget {
             border: Border.all(color: color.withValues(alpha: .6)),
             color: color.withValues(alpha: .08),
           ),
-          child: Row(
-            children: [
-              Icon(
-                state == ShieldState.on
-                    ? Icons.shield_outlined
-                    : Icons.gpp_maybe_outlined,
-                color: color,
-                size: 18,
-              ),
-              const SizedBox(width: 8),
-              Text(
+          child: LayoutBuilder(
+            builder: (context, box) {
+              final stacked =
+                  box.maxWidth < 300 ||
+                  MediaQuery.textScalerOf(context).scale(12) > 18;
+              final title = Text(
                 label,
                 style: TextStyle(
                   color: color,
@@ -209,16 +204,43 @@ class ShieldStatusPill extends ConsumerWidget {
                   fontSize: 12,
                   letterSpacing: 1,
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  detail,
-                  style: const TextStyle(color: muted, fontSize: 12),
-                ),
-              ),
-              const Icon(Icons.chevron_right, color: muted, size: 18),
-            ],
+              );
+              final description = Text(
+                detail,
+                style: const TextStyle(color: muted, fontSize: 12),
+              );
+              return Row(
+                children: [
+                  Icon(
+                    state == ShieldState.on
+                        ? Icons.shield_outlined
+                        : Icons.gpp_maybe_outlined,
+                    color: color,
+                    size: 18,
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: stacked
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              title,
+                              const SizedBox(height: 4),
+                              description,
+                            ],
+                          )
+                        : Row(
+                            children: [
+                              title,
+                              const SizedBox(width: 10),
+                              Expanded(child: description),
+                            ],
+                          ),
+                  ),
+                  const Icon(Icons.chevron_right, color: muted, size: 18),
+                ],
+              );
+            },
           ),
         ),
       ),

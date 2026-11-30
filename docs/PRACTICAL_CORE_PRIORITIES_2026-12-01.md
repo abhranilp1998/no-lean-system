@@ -52,3 +52,80 @@ quick check-ins, a ten-minute urge timer, weekly recap, doctor PDF, money goals,
 private notifications and voice notes already. This queue improves their
 connections and reliability. The older TODO/handbook version numbers are
 historical and do not override the current code's v18/v13 contracts.
+
+## Delivery record
+
+The first bounded delivery implements P0.1, P0.2 and P1.1. P0.3 passed the
+foreground emulator walkthrough; physical background/reboot verification is
+still required. P1.2 is next, followed by resumable help and coordinated
+reminders. The remaining rows are queued, not implemented.
+
+- `coral/1.8-release-safety` starts at beta commit `65a7797`. Commits `3f48441`,
+  `f2eef5f` and `56a9008` contain the release guard, block-route fix and corrected
+  test fixtures. Its reserved candidate is `1.8.0-beta.2+26701`.
+- `coral/1.8-help-now` builds on that branch. Candidate
+  `1.8.0-beta.2+26702` adds the fixed Help now action, responsive header/status/SOS
+  layouts, four acceptance tests and a native Help now walkthrough. The only
+  recovery-controller change is two formatter-required blank lines.
+- Existing features are retained. The block-screen exit now removes the stale
+  route and queued native blocks without granting access or disabling policy.
+  Fresh requests still block. Help now uses the existing route de-duplication,
+  SOS stages and initial breathing period; opening it never resets clean time.
+- No schema, event, package, permission, widget, storage or signing configuration
+  changed. State v18 and backup v13 readers remain in place; API 24 remains the
+  Android minimum. This is compatibility-preserving source work, not proof of
+  an upgrade over the phone's actual installation.
+
+### Validation evidence
+
+- Full Flutter suite: **1,384 passed, one skipped** in 48 seconds. The skipped
+  real-export test requires `NOLEAN_REAL_EXPORT`; no personal export was supplied.
+  Synthetic migration/backup, populated-history, write-failure, authorization,
+  lock, widget and regression coverage passed.
+- Focused Help now / shell-lock / banner-layout / existing SOS tests:
+  **18 passed**. Help stays reachable on all five tabs, duplicate taps open one
+  route, a PIN does not gate help, and a 320 × 640 dp screen at 200% text can open
+  SOS without layout overflow. Semantics label and minimum hit area are checked.
+- Block-screen/host regressions: **34 passed**, including delayed/failed HOME
+  replies, pause/resume and a fresh block after return. The delayed/failed-reply
+  cases failed before the fix. These are mocked gateway checks; physical
+  launcher/service enforcement remains a distribution gate.
+- Android profile walkthrough: **passed** on `emulator-5554` (API 37), using
+  synthetic recovery state and location. Help now opens/exits SOS; a named 300 m
+  zone commits; tiles-off removes the tile layer/attribution; a foreground entry
+  opens its alert and SOS. Exits wait for the real breathing minimum. Android's
+  notification permission was granted on the test emulator before completion.
+- Screen captures were inspected in
+  `build/practical-core-20261201/native-help-now/` and
+  `build/practical-core-20261201/help-captures/`. These are local, ignored review
+  artifacts, not production history.
+- Formatting passed for 428 Dart files. Full Flutter analysis and
+  `dart analyze --fatal-infos` reported no issues. `git diff --check` passed.
+  Candidate version checks passed against freshly fetched `origin/main`,
+  `origin/release/1.8.0-beta.1-all-open-prs`, `coral/1.8-release-safety` and fetched
+  release tags, with a development build floor of 26701.
+- Toolchain: available Flutter **3.47.0 / Dart 3.13.0**, the compatible installed
+  3.47 SDK. The exact 3.47.2 patch requested by the SOP is not installed. The
+  default Flutter 3.50 SDK is not the release toolchain for this Gradle baseline.
+- Debug and release APK builds: **passed**. For the release APK, `aapt` verified
+  package `com.nolean.no_lean`,
+  version `1.8.0-beta.2`, code `26702`, minimum SDK 24, target SDK 36 and all
+  three configured ABIs. `apksigner verify` passed. This local build uses the
+  existing Android Debug signing configuration; its certificate has not been
+  matched to the installed phone. APK SHA-256:
+  `d3f12cac48b2c8fe99225e3f64f206f1cc7de0f86d7d941b9216205e0d358d9c`.
+  Local signer certificate SHA-256:
+  `e044c94c7435b155825b4bded3159f21536a6f1823cc1a56e1a33fc2c278432b`.
+
+### Branch and release disposition
+
+Both branches are local reviewable work. No PR was created, merged or closed;
+existing PRs #25–#45 remain on their current remote branches and the beta
+integration line. `main` remains at `53344ff`. No tag or APK was published.
+The pre-update user edits remain preserved in stash
+`pre-update-local-edits-2026-12-01` (`4e8bd69`).
+
+Before distributing, complete the actual APK/signer inventory, same-signer
+in-place legacy/beta upgrade, real launcher/widget entry, physical protection
+and screen-off/reboot checks, and TalkBack acceptance in `RELEASING.md`. The
+conservative development code floor is not an inventory of the user's phone.

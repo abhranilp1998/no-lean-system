@@ -4,6 +4,31 @@ All notable changes to NO LEAN. Versions follow `MAJOR.MINOR.PATCH[-pre]+version
 (Flutter `version:` in `pubspec.yaml`). The Android `versionCode` only ever goes up,
 so every build installs over the previous one and keeps your data.
 
+## 1.8.0-beta.2 (candidate versionCode 26702) — unreleased
+
+Built on the complete 1.8.0-beta.1 source. App state remains **v18** and portable
+backups remain **v13**; this delivery adds no stored fields or event types.
+
+### Features
+- A fixed **HELP NOW** button above all five tabs opens the existing SOS flow
+  without scrolling or a PIN. Existing lock-screen SOS and contact actions stay
+  available.
+- The home header, protection status and SOS header/steps wrap on narrow screens
+  with large text.
+
+### Fixes
+- GO HOME/Back dismiss the app-block route before requesting the launcher, so a
+  late or failed launcher reply cannot leave the old block page on return.
+  Protection stays armed and fresh block requests still work.
+- Release tooling understands prerelease ordering, checks the source of legacy
+  tags and accepts a highest-distributed-APK floor, including ABI offsets.
+- Screen-capture and Android walkthrough fixtures use real input/visibility
+  checks and assert that zone saves commit and SOS exits complete.
+
+This is a local development candidate, not a distributed release. Version 26702
+exceeds the conservative beta/ABI floor used for development; actual installed
+APK codes and the matching signer must be verified before distribution.
+
 ## 1.8.0-beta.1 (versionCode 22700) — 2026-11-27 — pre-release
 
 Pre-release for phone testing. Built from `release/1.8.0-beta.1-all-open-prs`

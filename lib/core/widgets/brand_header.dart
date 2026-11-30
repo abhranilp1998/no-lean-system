@@ -27,18 +27,20 @@ class BrandHeader extends StatelessWidget {
           child: Image.asset('assets/no_lean_icon.png'),
         ),
         const SizedBox(width: 12),
-        Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _BrandWordmark(ultra: visuals.ultraMode && !visuals.reduceMotion),
-            const SizedBox(height: 2),
-            Text(
-              'PERSONAL OVERRIDE SYSTEM',
-              style: microStyle.copyWith(color: visuals.secondaryTextColor),
-            ),
-          ],
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _BrandWordmark(ultra: visuals.ultraMode && !visuals.reduceMotion),
+              const SizedBox(height: 2),
+              Text(
+                'PERSONAL OVERRIDE SYSTEM',
+                style: microStyle.copyWith(color: visuals.secondaryTextColor),
+              ),
+            ],
+          ),
         ),
-        const Spacer(),
+        const SizedBox(width: 12),
         Container(
           width: 8,
           height: 8,

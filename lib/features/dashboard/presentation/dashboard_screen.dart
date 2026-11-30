@@ -104,8 +104,11 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
             child: Column(
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 10,
+                  runSpacing: 8,
                   children: [
                     StatusPill(
                       label: recovery.isRiskWindow
@@ -113,17 +116,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                           : 'SYSTEM STABLE',
                       color: recovery.isRiskWindow ? red : toxic,
                     ),
-                    const SizedBox(width: 10),
-                    // Narrow phones and large text scales: shrink, never
-                    // overflow the card.
-                    Flexible(
-                      child: Text(
-                        'LIVE SINCE ${DateFormat('MMM d • HH:mm').format(recovery.lastDose)}',
-                        style: microStyle,
-                        textAlign: TextAlign.end,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
+                    Text(
+                      'LIVE SINCE ${DateFormat('MMM d • HH:mm').format(recovery.lastDose)}',
+                      style: microStyle,
+                      textAlign: TextAlign.end,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),

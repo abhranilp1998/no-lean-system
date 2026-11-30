@@ -29,6 +29,7 @@ import '../features/dates/domain/high_risk_dates.dart';
 import '../features/dates/presentation/high_risk_dates_screen.dart';
 import '../features/dates/presentation/high_risk_plan_sheet.dart';
 import '../features/emergency/presentation/emergency_screen.dart';
+import '../features/emergency/presentation/help_now_bar.dart';
 import '../features/progress/presentation/milestone_celebration.dart';
 import '../features/progress/presentation/progress_screen.dart';
 import '../features/recovery/application/recovery_provider.dart';
@@ -894,38 +895,44 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
                   ),
                 ],
               ),
-              child: NavigationBar(
-                selectedIndex: _selectedTab,
-                onDestinationSelected: (value) {
-                  if (value == _selectedTab) return;
-                  AppFeedback.selection();
-                  setState(() => _selectedTab = value);
-                },
-                destinations: const [
-                  NavigationDestination(
-                    icon: Icon(Icons.timer_outlined),
-                    selectedIcon: Icon(Icons.timer, color: cyan),
-                    label: 'Counter',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.bolt_outlined),
-                    selectedIcon: Icon(Icons.bolt, color: cyan),
-                    label: 'Cravings',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.insights_outlined),
-                    selectedIcon: Icon(Icons.insights, color: cyan),
-                    label: 'Progress',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.history_outlined),
-                    selectedIcon: Icon(Icons.history, color: cyan),
-                    label: 'Timeline',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.tune_outlined),
-                    selectedIcon: Icon(Icons.tune, color: cyan),
-                    label: 'Settings',
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  HelpNowBar(onTap: () => unawaited(_openSos())),
+                  NavigationBar(
+                    selectedIndex: _selectedTab,
+                    onDestinationSelected: (value) {
+                      if (value == _selectedTab) return;
+                      AppFeedback.selection();
+                      setState(() => _selectedTab = value);
+                    },
+                    destinations: const [
+                      NavigationDestination(
+                        icon: Icon(Icons.timer_outlined),
+                        selectedIcon: Icon(Icons.timer, color: cyan),
+                        label: 'Counter',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.bolt_outlined),
+                        selectedIcon: Icon(Icons.bolt, color: cyan),
+                        label: 'Cravings',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.insights_outlined),
+                        selectedIcon: Icon(Icons.insights, color: cyan),
+                        label: 'Progress',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.history_outlined),
+                        selectedIcon: Icon(Icons.history, color: cyan),
+                        label: 'Timeline',
+                      ),
+                      NavigationDestination(
+                        icon: Icon(Icons.tune_outlined),
+                        selectedIcon: Icon(Icons.tune, color: cyan),
+                        label: 'Settings',
+                      ),
+                    ],
                   ),
                 ],
               ),

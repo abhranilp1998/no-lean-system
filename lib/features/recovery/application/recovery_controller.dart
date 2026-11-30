@@ -501,6 +501,7 @@ class RecoveryController extends ChangeNotifier {
 
   /// Optional named target the money-saved total is working toward.
   SavingsGoal? savingsGoal;
+
   /// Optional weekly recap notification (Sunday evening). Off by default.
   bool weeklyRecapNotify = false;
 
@@ -545,6 +546,7 @@ class RecoveryController extends ChangeNotifier {
   /// The user's own "if X, then I will Y" plans. Optional: older saves and
   /// backups have none.
   List<IfThenPlan> ifThenPlans = [];
+
   /// True while notes are sealed on this phone (a PIN is set and the key is
   /// in secure storage). See `NoteCrypto` for the design.
   bool futureNotesEncrypted = false;
