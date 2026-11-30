@@ -46,6 +46,21 @@ Future<void> _waitFor(
   }
 }
 
+Future<void> _leaveSos(WidgetTester tester) async {
+  final enabledClose = find.byWidgetPredicate(
+    (widget) =>
+        widget is IconButton &&
+        widget.key == const ValueKey('sos-close') &&
+        widget.onPressed != null,
+  );
+  // Respect the real initial breathing period instead of tapping a disabled
+  // close control and treating a still-open SOS route as a successful exit.
+  await _waitFor(tester, enabledClose);
+  await tester.tap(enabledClose);
+  await _settle(tester);
+  expect(find.byKey(const ValueKey('sos-screen')), findsNothing);
+}
+
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
@@ -205,8 +220,13 @@ void main() {
     await binding.takeScreenshot('04_map_zone');
 
     // Tiles off: grid only, no tile layer, no attribution, no network.
-    await tester.ensureVisible(find.byKey(const ValueKey('map-tiles-toggle')));
-    await tester.tap(find.byKey(const ValueKey('map-tiles-toggle')));
+    final tilesToggle = find.byKey(const ValueKey('map-tiles-toggle'));
+    // Center the toolbar control so ensureVisible's leading-edge alignment
+    // cannot leave it under the app bar after scrolling to the zone list.
+    await Scrollable.ensureVisible(tester.element(tilesToggle), alignment: .5);
+    await _settle(tester, 3);
+    expect(tilesToggle.hitTestable(), findsOneWidget);
+    await tester.tap(tilesToggle);
     await _waitFor(tester, find.text('TILES OFF // NO NETWORK'));
     expect(find.byKey(const ValueKey('osm-tiles')), findsNothing);
     expect(find.byKey(const ValueKey('osm-attribution')), findsNothing);
@@ -229,8 +249,7 @@ void main() {
     await _waitFor(tester, find.byKey(const ValueKey('sos-screen')));
     await _settle(tester, 6);
     await binding.takeScreenshot('07_sos');
-    await tester.tap(find.byKey(const ValueKey('sos-close')));
-    await _settle(tester);
+    await _leaveSos(tester);
     await recovery.setZoneMonitoring(false);
     await _settle(tester, 3);
   });
