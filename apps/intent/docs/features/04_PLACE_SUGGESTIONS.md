@@ -49,3 +49,10 @@ Tests cover opt-in (zero queries while off), late fix after disable, missing,
 stale, future, rebooted, outside and uncertain fixes, successful inside matching,
 coalescing and 200% text editors. Native observations and remaining phone gates
 are recorded in [PHASE_3.md](../PHASE_3.md).
+
+## Phase 4 regression
+
+This feature remains implemented with the same native boundary. The current
+64-test Flutter suite includes its existing tests; native source is unchanged.
+See [PHASE_4.md](../PHASE_4.md) for the new habit/history/recap delivery and
+current regression/build results. Physical acceptance gates above remain open.

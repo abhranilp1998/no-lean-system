@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/widgets/page_layout.dart';
 import '../../../demo/demo_workspace.dart';
 import '../../planning/application/workspace_controller.dart';
-import '../../sessions/presentation/session_screen.dart';
+import 'activity_history.dart';
 
 class ProgressScreen extends ConsumerWidget {
   const ProgressScreen({super.key});
@@ -46,38 +46,28 @@ class ProgressScreen extends ConsumerWidget {
                 ),
               ),
             ),
-        ] else if (controller.workspace.sessions.isNotEmpty) ...[
-          for (final session in controller.workspace.sessions.reversed)
-            InfoCard(
-              title: session.title,
-              body:
-                  '${session.state.name} · ${sessionTime(session.accumulatedMs)} saved session time\n${session.reflection == null ? "No reflection recorded" : "Reflection: ${session.reflection!.helpfulness}"}',
-              action: TextButton(
-                onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                    builder: (_) => SessionScreen(sessionId: session.id),
-                  ),
-                ),
-                child: Text(
-                  session.isActive ? 'Open session' : 'View / reflect',
-                ),
-              ),
-            ),
         ] else ...[
-          const InfoCard(
-            title: 'A fresh start',
-            body:
-                'No activity has been recorded. Saving a plan does not '
-                'count as completing a session. Start a session from '
-                'Plans when you are ready.',
-            icon: Icons.insights_outlined,
-          ),
-          TextButton(
-            onPressed: controller.isSaving
-                ? null
-                : () => controller.setDemo(true),
-            child: const Text('Preview sample progress'),
-          ),
+          const ActivityHistory(),
+
+          if (controller.workspace.sessions.isEmpty &&
+              controller.workspace.checkIns.isEmpty)
+            const InfoCard(
+              title: 'A fresh start',
+              body:
+                  'No activity has been recorded. Saving a plan does not '
+                  'count as completing a session. Start a session from '
+                  'Plans when you are ready.',
+              icon: Icons.insights_outlined,
+            ),
+          if (controller.workspace.sessions.isEmpty &&
+              controller.workspace.checkIns.isEmpty &&
+              !controller.workspace.schedulesArmed)
+            TextButton(
+              onPressed: controller.isSaving
+                  ? null
+                  : () => controller.setDemo(true),
+              child: const Text('Preview sample progress'),
+            ),
         ],
       ],
     );

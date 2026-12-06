@@ -5,8 +5,20 @@
 The [Intent app](apps/intent/README.md) is developed independently in
 `apps/intent/`. It has its own Flutter package, Android application ID, version,
 dependencies, and private storage. Root-level run/build commands below continue
-to target NO LEAN. See the [Intent Phase 1 record](apps/intent/docs/PHASE_1.md)
-for scope, verification, and the `coral/intent-rehaul-phase-1` branch.
+to target NO LEAN. Intent now includes focus sessions, context rules, habit
+check-ins, filtered activity history and weekly recaps. See the [Intent Phase 4 record](apps/intent/docs/PHASE_4.md),
+[feature usage/progress](apps/intent/docs/FEATURE_PROGRESS.md) and the
+`coral/intent-rehaul-phase-1` branch.
+
+Intent Phase 4 screenshots below use synthetic emulator records. NO LEAN's app
+and installed data remain separate. Main README updates should keep current
+app pictures alongside their explanations.
+
+<p>
+  <img src="apps/intent/docs/images/habit-check-in.png" alt="Intent explicit habit check-in form using synthetic data" width="230" />
+  <img src="apps/intent/docs/images/activity-history.png" alt="Intent combined activity history using synthetic data" width="230" />
+  <img src="apps/intent/docs/images/weekly-recap.png" alt="Intent weekly recap with logged and unknown habit dates" width="230" />
+</p>
 
 NO LEAN is an offline-first Android recovery tracker built around a direct intervention loop for the highest-risk hours after work.
 

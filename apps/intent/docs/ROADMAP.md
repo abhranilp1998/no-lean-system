@@ -11,6 +11,7 @@ A Play Store submission is not a prerequisite for this roadmap.
 | Phase 1 foundation | Delivered at `5336aed`; independent identity/storage, plans, four tabs, isolated demo | Preserve v1 data in Phase 2 upgrades. |
 | Phase 2 focus journey | Implemented on the same rehaul branch; sessions, restrictions, one-app breaks, reflection | See [PHASE_2.md](PHASE_2.md) for measured verification and open device gates. |
 | Phase 3 context rules | Implemented on the same branch: schedules, optional foreground place suggestions, overlap ownership | [Feature notes](FEATURE_PROGRESS.md) and [verification](PHASE_3.md); physical gates remain open. |
+| Phase 4 habits and recap | Implemented: explicit check-ins, prospective habit versions/archive, mixed history and weekly counts | [Phase 4 evidence](PHASE_4.md); physical acceptance remains open. |
 | GitHub sideload alpha | Local builds; no remote release published by this work | Stable signing, installed-upgrade checks, artifact inventory and truthful release notes. |
 | Production sideload release | Not promoted | Complete reliability, data ownership, accessibility and physical-device matrix below. |
 
@@ -30,11 +31,11 @@ Automated coverage and emulator observations do not close all physical gates.
 ## Next: GitHub sideload alpha hardening
 
 1. Complete the physical same-signer populated Intent upgrade matrix from
-   previously distributed builds. Phase 1→2 and Phase 2→3 emulator upgrades passed. Never clear data or force downgrade. Recovery data is excluded.
+   previously distributed builds. Phase 1→2, Phase 2→3 and Phase 3→4 emulator upgrades passed. Never clear data or force downgrade. Recovery data is excluded.
 2. Verify start, background selected-app entry, break expiry, screen-off/unlock,
    task dismissal, force-stop/reopen, access revocation and essential exits.
 3. Verify offline start/finish, save failures, future/corrupt workspace handling,
-   reflection retry and v1/v2→v3 preservation.
+   reflection retry and v1/v2/v3→v4 preservation.
 4. Complete TalkBack, 200% text, keyboard visibility and reduced-motion checks.
 5. Choose and protect Intent's long-term signing strategy before wider sharing.
    Do not silently replace the current signer for existing installations.
@@ -54,11 +55,21 @@ No exact-alarm, boot auto-start, background geofence, push reminder or continuou
 monitoring guarantee is added. Physical overnight/travel, energy, GPS/coarse-only
 and TalkBack/OEM acceptance remain release gates.
 
-## Phase 4 — habits and reflection
+## Phase 4 — delivered scope
 
-Explicit habit check-ins, versioned plan editing/archive, activity history and
-weekly recap, descriptive pattern summaries with sample sizes, and evidence-aware
-progress. No inference that an unlogged day was successful.
+Explicit Done/Partly/Skipped check-ins, optional notes, seven-date correction,
+prospective versioned habit plans/archive, combined filtered activity history and
+Monday–Sunday recaps are implemented. Counts distinguish planned, logged and
+unknown dates; session outcomes and reflections retain sample sizes. There is
+no inference that an unlogged day was successful. Main README files now include
+current synthetic-data pictures; future visible work should refresh them.
+
+## Next delivery — release hardening
+
+Complete portable backup/restore, retention/deletion decisions, stable signing,
+physical-device/OEM and accessibility/energy acceptance before promotion. Keep
+feature claims aligned with the per-feature verification notes. Cloud features,
+automatic advice and additional integrations require separate scope.
 
 ## Before production sideload releases
 

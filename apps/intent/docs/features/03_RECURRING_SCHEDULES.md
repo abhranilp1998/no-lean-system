@@ -46,3 +46,10 @@ The native walkthrough observed Clock restricted with no active session.
 Shared 16 vectors cover boundaries, week rollover, overnight, skips and DST.
 Physical OEM/background/TalkBack and prolonged overnight tests remain release
 gates. [Delivery record](../PHASE_3.md) records exact artifacts/limitations.
+
+## Phase 4 regression
+
+This feature remains implemented with the same native boundary. The current
+64-test Flutter suite includes its existing tests; native source is unchanged.
+See [PHASE_4.md](../PHASE_4.md) for the new habit/history/recap delivery and
+current regression/build results. Physical acceptance gates above remain open.

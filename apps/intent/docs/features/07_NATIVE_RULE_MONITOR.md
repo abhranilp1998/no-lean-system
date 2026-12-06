@@ -42,3 +42,10 @@ clock. Session duration remains monotonic and is not reset by wall-clock edits.
 
 After force-stop/reboot, reopen Intent to inspect/re-arm monitoring. Android
 background limits and missing access remain visible release gates.
+
+## Phase 4 regression
+
+This feature remains implemented with the same native boundary. The current
+64-test Flutter suite includes its existing tests; native source is unchanged.
+See [PHASE_4.md](../PHASE_4.md) for the new habit/history/recap delivery and
+current regression/build results. Physical acceptance gates above remain open.

@@ -42,3 +42,9 @@ source and v3 goal IDs before/after in-place install and first mutation.
 
 After v3 is saved, Phase 1/2 cannot read it. A corrective release must have a
 higher build and retain v3 readers. See [RELEASING.md](../RELEASING.md).
+
+## Phase 4 continuation
+
+The current writer is schema 4; schema 3 remains readable and the observations
+above are historical. See [Workspace v4 migration](11_SCHEMA_4_MIGRATION.md)
+for habit/check-in validation and the next immutable-source upgrade.

@@ -1,3 +1,4 @@
+import '../../habits/presentation/habits_screen.dart';
 import '../../context/presentation/context_rules_screen.dart';
 
 import 'package:flutter/material.dart';
@@ -32,6 +33,14 @@ class PlansScreen extends ConsumerWidget {
                     ),
                   ),
             child: const Text('Add an intention'),
+          ),
+        if (!controller.demoEnabled)
+          OutlinedButton(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(builder: (_) => const HabitsScreen()),
+            ),
+            child: const Text('Manage habits'),
           ),
         if (workspace.goals.isEmpty)
           const InfoCard(

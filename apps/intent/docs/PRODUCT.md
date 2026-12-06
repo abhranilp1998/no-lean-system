@@ -22,7 +22,7 @@ without an account, server, or recovery/clinical context.
 | Confusing overlapping plans | Independent owner names and date-scoped schedule skips | Ending a session releases only its owner. |
 | Losing track of planned focus time | A persistent, resumable timer attached to an intention | Session time does not establish concentration. |
 | An interruption derails the whole plan | A reasoned, expiring break for one app; optional explicit pause/resume | A per-app break does not grant access to every selected app. |
-| Not knowing which routines help | Saved session outcomes and optional reflection | Helpfulness is user-reported; no causal or clinical claims. |
+| Not knowing which routines help | Explicit habit check-ins, saved sessions and weekly recaps | Helpfulness is user-reported; no causal or clinical claims. |
 | Sensitive personal records require a cloud account | Local app-private state and no account requirement | The workspace is plaintext in the Android sandbox; portable backup is still pending. |
 
 ## Example journey
@@ -38,6 +38,9 @@ let me record what I actually accomplished.”
 - Phase 2 delivered the first real focus journey: sessions, app selection,
   native restrictions, temporary grants, interruption recovery, and reflection.
 - Phase 3 adds recurring weekday/overnight schedules, opt-in foreground place suggestions, and independent overlap ownership. Richer habit analysis remains later work. Context rules never invent completed sessions.
+- Phase 4 adds versioned weekday habits, explicit check-ins/corrections, combined
+  activity history and weekly recaps with sample sizes and missingness. Unlogged
+  days stay unknown; session time never automatically completes a habit.
 - Distribution target: versioned APKs through **GitHub prereleases/releases**
   for sideloading. No Play Store release is required for this stage. Publishing
   is a separate action after the release gates in [RELEASING.md](RELEASING.md).

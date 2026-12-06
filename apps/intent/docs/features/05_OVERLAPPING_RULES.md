@@ -43,3 +43,10 @@ WindowManager confirms that skipping removes the last active overlay.
 Suggestions coalesce by intention ID: matching schedules and nearby places
 produce one review card with multiple reasons, not repeated automatic sessions
 or notifications. Session/activity history remains explicit.
+
+## Phase 4 regression
+
+This feature remains implemented with the same native boundary. The current
+64-test Flutter suite includes its existing tests; native source is unchanged.
+See [PHASE_4.md](../PHASE_4.md) for the new habit/history/recap delivery and
+current regression/build results. Physical acceptance gates above remain open.

@@ -1,21 +1,44 @@
+import '../../habits/domain/habit.dart';
 import '../../context/domain/context_rules.dart';
 import '../../sessions/domain/focus_session.dart';
 
-/// Intent-only workspace: v1/v2-compatible reader and v3 writer; no recovery imports.
+/// Intent-only workspace: v1/v2/v3-compatible reader and v4 writer; no recovery imports.
 class IntentWorkspace {
   IntentWorkspace({
     Iterable<IntentGoal> goals = const [],
     Iterable<FocusProfile> profiles = const [],
     Iterable<FocusSession> sessions = const [],
     this.revision = 0,
+    Iterable<HabitPlan> habits = const [],
+    Iterable<HabitCheckIn> checkIns = const [],
     Iterable<ScheduleRule> schedules = const [],
     Iterable<SavedPlace> places = const [],
     this.placeSuggestionsEnabled = false,
-  }) : goals = List.unmodifiable(goals),
+  }) : habits = List.unmodifiable(habits),
+       checkIns = List.unmodifiable(checkIns),
+       goals = List.unmodifiable(goals),
        profiles = List.unmodifiable(profiles),
        sessions = List.unmodifiable(sessions),
        schedules = List.unmodifiable(schedules),
        places = List.unmodifiable(places) {
+    if (this.habits.length > 100 ||
+        this.habits.map((h) => h.id).toSet().length != this.habits.length ||
+        this.habits.any(
+          (h) => h.versions.any(
+            (v) => v.goalId != null && !this.goals.any((g) => g.id == v.goalId),
+          ),
+        ) ||
+        this.checkIns.map((c) => c.id).toSet().length != this.checkIns.length ||
+        this.checkIns.map((c) => '${c.habitId}/${c.date}').toSet().length !=
+            this.checkIns.length ||
+        this.checkIns.any((c) {
+          final habit = this.habits.where((h) => h.id == c.habitId).firstOrNull;
+          return habit == null ||
+              !habit.dueOn(c.date) ||
+              habit.versionOn(c.date)?.revision != c.planRevision;
+        })) {
+      throw const FormatException('Invalid habit references.');
+    }
     if (this.schedules.length > 20 ||
         this.places.length > 20 ||
         this.schedules.map((rule) => rule.id).toSet().length !=
@@ -48,7 +71,9 @@ class IntentWorkspace {
     }
   }
 
-  static const schemaVersion = 3;
+  static const schemaVersion = 4;
+  final List<HabitPlan> habits;
+  final List<HabitCheckIn> checkIns;
   final List<ScheduleRule> schedules;
   final List<SavedPlace> places;
   final bool placeSuggestionsEnabled;
@@ -61,6 +86,8 @@ class IntentWorkspace {
 
   IntentWorkspace copyWith({
     List<IntentGoal>? goals,
+    List<HabitPlan>? habits,
+    List<HabitCheckIn>? checkIns,
     List<FocusProfile>? profiles,
     List<FocusSession>? sessions,
     int? revision,
@@ -68,6 +95,8 @@ class IntentWorkspace {
     List<SavedPlace>? places,
     bool? placeSuggestionsEnabled,
   }) => IntentWorkspace(
+    habits: habits ?? this.habits,
+    checkIns: checkIns ?? this.checkIns,
     goals: goals ?? this.goals,
     profiles: profiles ?? this.profiles,
     sessions: sessions ?? this.sessions,
@@ -81,6 +110,8 @@ class IntentWorkspace {
   final List<FocusProfile> profiles;
 
   Map<String, Object?> toJson() => {
+    'habits': habits.map((h) => h.toJson()).toList(),
+    'checkIns': checkIns.map((c) => c.toJson()).toList(),
     'product': 'intent',
     'version': schemaVersion,
     'revision': revision,
@@ -96,21 +127,29 @@ class IntentWorkspace {
     if (json['product'] != 'intent') {
       throw const FormatException('This is not an Intent workspace.');
     }
-    if (![1, 2, schemaVersion].contains(json['version'])) {
+    if (![1, 2, 3, schemaVersion].contains(json['version'])) {
       throw const UnsupportedWorkspaceVersion();
     }
-    if (json['version'] == 3 && json['placeSuggestionsEnabled'] is! bool) {
+    if ((json['version'] as int) >= 3 &&
+        json['placeSuggestionsEnabled'] is! bool) {
       throw const FormatException('Invalid place preference.');
     }
     return IntentWorkspace(
-      schedules: json['version'] == 3
+      habits: json['version'] == 4
+          ? _records(json, 'habits').map(HabitPlan.fromJson)
+          : const [],
+      checkIns: json['version'] == 4
+          ? _records(json, 'checkIns').map(HabitCheckIn.fromJson)
+          : const [],
+      schedules: (json['version'] as int) >= 3
           ? _records(json, 'schedules').map(ScheduleRule.fromJson)
           : const [],
-      places: json['version'] == 3
+      places: (json['version'] as int) >= 3
           ? _records(json, 'places').map(SavedPlace.fromJson)
           : const [],
       placeSuggestionsEnabled:
-          json['version'] == 3 && json['placeSuggestionsEnabled'] == true,
+          (json['version'] as int) >= 3 &&
+          json['placeSuggestionsEnabled'] == true,
       goals: _records(json, 'goals').map(IntentGoal.fromJson),
       profiles: _records(json, 'profiles').map(FocusProfile.fromJson),
       sessions: json['version'] == 1

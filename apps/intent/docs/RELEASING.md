@@ -3,9 +3,9 @@
 ## Independent release identity
 
 - Android package: `dev.abhranilpaul.intent` (never the NO LEAN package).
-- Version source: `apps/intent/pubspec.yaml`; current candidate **0.3.0-dev.1+3**.
-- Workspace schema: 3; compatible readers for Intent v1, v2 and v3.
-- Tags: `intent-v0.3.0-dev.1+3` style, so root `v*` release tools do not treat
+- Version source: `apps/intent/pubspec.yaml`; current candidate **0.4.0-dev.1+4**.
+- Workspace schema: 4; compatible readers for Intent v1, v2, v3 and v4.
+- Tags: `intent-v0.4.0-dev.1+4` style, so root `v*` release tools do not treat
   Intent releases as NO LEAN releases. Root version tooling is not for Intent.
 - Use universal APKs initially; inspect actual APK codes before allocating any
   future build, especially after split-ABI distribution.
@@ -73,10 +73,13 @@ On a disposable emulator/device with populated synthetic Intent data:
 8. Keep location off first (no queries), then opt in through the actual prompt.
    Check fresh/uncertain/unavailable fixes and opt-out cancellation; no check may
    start a session or arm restrictions. Approximate-only phones need coverage.
-9. Check process restart, screen-off, revocation, essentials and accessibility.
+9. Create/check in/correct a habit; verify tomorrow-effective edits/archive,
+   date filters, unknown days and weekly denominator/reflection counts. Confirm
+   all earlier records and the immutable v3 source after first v4 mutation.
+10. Check process restart, screen-off, revocation, essentials and accessibility.
 
-Once schema 3 has been saved, Phase 1/2 cannot read it. A corrective rollback must
-be a higher-build release that retains v3 readers, not an old binary downgrade.
+Once schema 4 has been saved, Phase 1/2/3 cannot read it. A corrective rollback must
+be a higher-build release that retains v4 readers, not an old binary downgrade.
 
 ## GitHub publication gate
 

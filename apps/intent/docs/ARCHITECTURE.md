@@ -10,11 +10,14 @@ Android components, dependencies, versions and generated outputs live under
 `apps/intent`. No recovery package, service, file, preference namespace or
 migration is imported. NO LEAN and its preview packages cannot be restricted.
 
-## Current composition (Phase 3)
+## Current composition (Phase 4)
 
 ```mermaid
 flowchart TD
   UI[Today / Plans / Progress / Settings] --> Workspace[WorkspaceController: serialized commits]
+  UI --> Habits[HabitController: ordered actions]
+  Habits --> Workspace
+  Workspace --> History[Activity history / weekly recap projections]
   UI --> Context[Context rules / independent owners]
   Context --> Workspace
   Context --> Sessions[SessionController: lifecycle and native sync]
@@ -39,16 +42,18 @@ enforcement. Screens own forms, not lifecycle decisions.
 
 ## Persistence and migration
 
-The workspace remains `<Intent support>/intent/workspace.json`. Schema **3** retains sessions, profiles and revision, and adds schedules, saved places and a default-off place preference. Schema 1/2 readers remain.
+The workspace remains `<Intent support>/intent/workspace.json`. Schema **4** retains sessions, profiles, revision, schedules, saved places and
+the default-off place preference, and adds habit plans/check-ins. Schema 1/2/3
+readers remain.
 Schema **1** remains readable with empty sessions/app selections and revision 0.
-Reading is migration-free: a v1/v2 file is rewritten only after a successful
+Reading is migration-free: a v1/v2/v3 file is rewritten only after a successful
 user mutation. Before a newer-schema commit an immutable `legacy-v<version>-<content UUID>.json`
 copy retains the original bytes, even after `previous.json` rotates.
 
 The repository validates the current file again before replacement, flushes and
 verifies a unique staging file, preserves the previous commit, then renames.
 Damaged, foreign and future formats never become empty writable defaults.
-All plan/context/session/reflection mutations use one serialized snapshot queue;
+All plan/context/habit/session/reflection mutations use one serialized snapshot queue;
 UI state changes only after a successful durable write. No background component
 writes the workspace. Native preferences hold only a reconstructible policy,
 not a second session history or journal.
@@ -121,3 +126,29 @@ portable backup/restore flow is still pending. Notifications use a generic title
 See the [feature notes](FEATURE_PROGRESS.md). Schedules have independent owner IDs and app snapshots. Native enforcement unions matching owners; session grants/pause/end affect only their owner. Date-scoped skips survive edits and do not affect the next recurrence. Times follow local minute membership, including repeated DST minutes. Native clock context keeps Dart explanations consistent.
 
 Opt-in place suggestions use one foreground request (15-second bound), canceled on background/opt-out. Recent observations stay in RAM, expire after two minutes, and must fit inside the radius including accuracy. Place matches never enter native restriction policies or start sessions. Matching reasons coalesce by intention ID. The workspace remains single-writer; no background history writer is added.
+
+## Phase 4 habit and recap boundaries
+
+Habit plans retain ordered versions. Creation is effective today; edit/archive
+is effective tomorrow. A check-in references the version and selected local
+calendar date, with recording UTC/timezone, explicit outcome and optional note.
+Only one current entry is permitted per habit/date. Corrections retain its ID;
+removal restores unknown. Today and the previous six dates can be corrected.
+Historical entries outside that window remain readable. No native inference
+creates a check-in. Archive retains plans and history.
+
+HabitController serializes complete actions before native clock refresh so
+concurrent corrections reach the workspace in invocation order. Existing file
+transactions remain authoritative; no database or background writer is added.
+The v4 reader validates references/versions/unique dates; the first v4 mutation
+retains an immutable original v3 source. Native policy stays version 2 and native
+source/permissions are unchanged by this phase.
+
+Activity and weekly recaps are pure projections, without a second history file.
+History displays 50 entries at a time. Weeks run Monday–Sunday; future due dates
+are excluded. Habit date-only arithmetic avoids fixed 24-hour local-day
+assumptions. Session outcomes/time belong to their terminal local date; active
+sessions are excluded from recap totals. Habit dates stay stored across travel;
+session timestamps render in the current device zone. Reflections always show
+sample sizes and missingness. These descriptive records do not establish
+concentration, habit success on unlogged days or causal productivity gains.

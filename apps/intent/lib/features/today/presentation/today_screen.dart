@@ -1,3 +1,4 @@
+import '../../habits/presentation/habit_check_ins_screen.dart';
 import '../../context/presentation/context_suggestions.dart';
 
 import 'package:flutter/material.dart';
@@ -21,6 +22,7 @@ class TodayScreen extends ConsumerWidget {
           'Make space for what matters.',
           subtitle: 'A little intention. A little less autopilot.',
         ),
+        const TodayHabits(),
         Card(
           color: Theme.of(context).colorScheme.primaryContainer,
           child: Padding(
