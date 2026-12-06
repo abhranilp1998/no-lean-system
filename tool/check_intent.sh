@@ -13,3 +13,7 @@ dart_bin="${INTENT_DART_BIN:-$(dirname "$flutter_path")/dart}"
 "$flutter_bin" test --no-pub
 # Keep Flutter tests and Android builds sequential.
 "$flutter_bin" build apk --debug --no-pub
+if [[ -z "${JAVA_HOME:-}" && -d "/Applications/Android Studio.app/Contents/jbr/Contents/Home" ]]; then
+  export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+fi
+(cd android && ./gradlew :app:testDebugUnitTest)

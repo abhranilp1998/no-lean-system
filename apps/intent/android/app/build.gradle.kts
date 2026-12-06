@@ -19,6 +19,10 @@ android {
         jvmTarget = JavaVersion.VERSION_17.toString()
     }
 
+    dependencies {
+        testImplementation("junit:junit:4.13.2")
+    }
+
     defaultConfig {
         // Independent Android sandbox; never use the NO LEAN application ID.
         applicationId = "dev.abhranilpaul.intent"

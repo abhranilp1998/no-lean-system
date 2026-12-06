@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/page_layout.dart';
 import '../../planning/application/workspace_controller.dart';
+import '../../sessions/presentation/session_screen.dart';
 
 class TodayScreen extends ConsumerWidget {
   const TodayScreen({super.key, required this.onOpenPlans});
@@ -62,15 +63,21 @@ class TodayScreen extends ConsumerWidget {
               'Progress begins with choosing what matters to you.',
           icon: Icons.explore_outlined,
         ),
-        const InfoCard(
-          title: 'Planning is ready',
-          body:
-              'You can save intentions on this device. Focus timers, app '
-              'restrictions, schedules, and location suggestions are coming '
-              'next. No protection is active in this version.',
-          icon: Icons.construction_outlined,
-        ),
-        if (!controller.demoEnabled)
+        if (controller.workspace.activeSession case final session?)
+          InfoCard(
+            title: 'Your session is in progress',
+            body: 'Open your session to see the timer, take a break, or finish and reflect.',
+            action: FilledButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => SessionScreen(sessionId: session.id),
+                ),
+              ),
+              child: const Text('View session details'),
+            ),
+          ),
+        if (!controller.demoEnabled &&
+            controller.workspace.activeSession == null)
           TextButton(
             onPressed: controller.isSaving
                 ? null

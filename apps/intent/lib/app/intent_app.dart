@@ -5,6 +5,7 @@ import '../core/theme/intent_theme.dart';
 import '../core/widgets/page_layout.dart';
 import '../features/planning/application/workspace_controller.dart';
 import 'intent_shell.dart';
+import '../features/sessions/application/session_host.dart';
 
 class IntentApp extends ConsumerWidget {
   const IntentApp({super.key});
@@ -17,7 +18,7 @@ class IntentApp extends ConsumerWidget {
       debugShowCheckedModeBanner: false,
       theme: buildIntentTheme(),
       home: switch (controller.status) {
-        WorkspaceStatus.ready => const IntentShell(),
+        WorkspaceStatus.ready => const SessionHost(child: IntentShell()),
         WorkspaceStatus.loading => const Scaffold(
           body: Center(child: CircularProgressIndicator()),
         ),

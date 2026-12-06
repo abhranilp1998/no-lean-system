@@ -1,104 +1,112 @@
 # Intent architecture
 
-## Product boundary
+Intent is an offline-first focus and habit companion. See [PRODUCT.md](PRODUCT.md)
+for its purpose and [ROADMAP.md](ROADMAP.md) for the route to GitHub sideload releases.
 
-Intent helps people prepare a focus or habit intention, act on it in relevant
-contexts, and reflect on what helped. Phase 1 implements planning and a
-read-only sample experience. It does not implement sessions or enforcement.
+## Independent application
 
-Intent is a standalone Flutter application under `apps/intent`, not a runtime
-mode of NO LEAN. It does not import `package:no_lean`, link its native classes,
-read its files, register its widgets, or use its platform channels. See
-[ADR 0001](decisions/0001-independent-app.md).
+Android/Dart identity remains `dev.abhranilpaul.intent` / `intent`. All app code,
+Android components, dependencies, versions and generated outputs live under
+`apps/intent`. No recovery package, service, file, preference namespace or
+migration is imported. NO LEAN and its preview packages cannot be restricted.
 
-## Current composition
+## Phase 2 composition
 
 ```mermaid
 flowchart TD
-  Main[main.dart / ProviderScope] --> App[IntentApp / startup status]
-  App --> Shell[IntentShell / four destinations]
-  Shell --> Screens[Today / Plans / Progress / Settings]
-  Screens --> Controller[WorkspaceController]
-  Controller --> Domain[IntentWorkspace / IntentGoal / FocusProfile]
-  Controller --> Repository[WorkspaceRepository interface]
-  Repository --> Files[FileWorkspaceRepository / Intent sandbox]
-  Controller --> Demo[DemoWorkspace / in-memory fixtures only]
+  UI[Today / Plans / Progress / Settings] --> Workspace[WorkspaceController: serialized commits]
+  UI --> Sessions[SessionController: lifecycle and native sync]
+  Sessions --> Workspace
+  Workspace --> Models[Validated workspace / profiles / session snapshots]
+  Workspace --> Store[FileWorkspaceRepository: atomic snapshot]
+  Sessions --> Gateway[RestrictionGateway / intent/restrictions]
+  Gateway --> Bridge[Android permission and policy bridge]
+  Bridge --> Cache[Intent-only derived policy preferences]
+  Cache --> Service[Foreground service / selected-app overlay]
 ```
 
-| Path | Responsibility |
-| --- | --- |
-| `lib/main.dart` | Flutter initialization and provider scope only. |
-| `lib/app/` | App composition, startup states, and navigation. |
-| `lib/core/` | Intent-owned visual tokens and presentation primitives. |
-| `lib/features/planning/domain/` | Validated plans and portable v1 workspace representation. |
-| `lib/features/planning/application/` | Load state, serialized mutations, demo selection, commit notification. |
-| `lib/features/planning/data/` | Repository interface and local file adapter. |
-| `lib/features/*/presentation/` | Screens and intention editor. |
-| `lib/demo/` | Deterministic synthetic records for explicit preview. |
+The domain imports no Flutter or Android APIs. Riverpod injects repositories
+and gateways. `SessionHost` refreshes clock/health on resume and once per second
+while visible. It does not persist every tick or run Dart timers as background
+enforcement. Screens own forms, not lifecycle decisions.
 
-Riverpod injects the repository; the controller does not depend on widgets.
-The domain has no Flutter, Android, or storage imports. Tests inject memory
-repositories or temporary support directories.
+## Persistence and migration
 
-## Local data contract
+The workspace remains `<Intent support>/intent/workspace.json`. Schema **2**
+adds sessions, profile app selections and a monotonically increasing revision.
+Schema **1** remains readable with empty sessions/app selections and revision 0.
+Reading is migration-free: a v1 file is rewritten only after a successful user
+mutation. Before the first v2 commit an immutable `legacy-v1-<content UUID>.json`
+copy retains the original bytes, even after `previous.json` rotates.
 
-- Android application ID and namespace: `dev.abhranilpaul.intent`.
-- Dart package: `intent`.
-- State: `<Intent application-support directory>/intent/workspace.json`.
-- Previous committed state: the sibling `previous.json`.
-- Format: `product: intent`, `version: 1`, `goals`, and `profiles`.
-- App version: independently declared in this app's `pubspec.yaml`.
-- No shared preferences, secure-storage entries, authentication keys, or
-  recovery-state migrations are used by Phase 1.
+The repository validates the current file again before replacement, flushes and
+verifies a unique staging file, preserves the previous commit, then renames.
+Damaged, foreign and future formats never become empty writable defaults.
+All goal/profile/session/reflection mutations use one serialized snapshot queue;
+UI state changes only after a successful durable write. No background component
+writes the workspace. Native preferences hold only a reconstructible policy,
+not a second session history or journal.
 
-Goals reference profiles by stable UUID. The parser validates field types,
-limits, unique IDs, and references. A plan is not an activity record. No completed
-sessions, streaks, or productivity claims are generated from saving a plan.
+This deliberately retains a single-writer file transaction for the small local
+workspace. Introducing a database is deferred until background history writers,
+synchronization or independent collections actually require multi-writer/query
+transactions. Native policy updates cannot be atomic with file commits: the
+workspace is authoritative, followed by versioned native apply and status.
+Failures stay visible and retry reads the latest committed revision.
 
-An absent workspace opens empty without seeding or writing. A damaged,
-foreign, or unsupported workspace opens a non-editable error screen. The
-current file is never silently replaced with previous/default content.
+## Session semantics
 
-Controller mutations are serialized and committed to memory only after storage
-success. The file adapter flushes a unique staging file, verifies its content,
-and renames it into place. The previous commit is retained before replacement.
-Failed operations leave committed in-memory state unchanged and allow retry.
-Phase 1 has one writer and no background callbacks. This is not a general
-multi-process transactional store; transactional persistence is a later gate.
+One active session is allowed. Each session stores its intention ID, title,
+reason, planned duration and selected-app snapshot. Editing a profile never
+changes an existing session's snapshot.
 
-## Demo isolation
+- Running → paused → running excludes recorded pause time.
+- A finish records `finishedEarly` or `timerElapsed`; cancellation is separate.
+- Elapsed time comes from Android `elapsedRealtime`, not wall-clock differences.
+- On the same boot, process restart restores timing from persisted anchors.
+- A changed boot ID or invalid monotonic anchor records an interruption; time
+  that cannot be confirmed is not added. There is no automatic boot receiver.
+- A one-app break lasts 1, 3 or 5 minutes (maximum five), requires a reason,
+  and does not pause the session timer. Other selected apps remain restricted.
+- One break can be active at a time. Its expiry is enforced natively even if
+  Flutter is absent; ending it early or pausing revokes it.
+- Reflection is optional and can be added/updated after a terminal outcome.
+  Missing reflection is unknown, not a positive rating. Session time is not
+  evidence of concentration or habit completion.
 
-Demo mode starts off. Enabling it switches the controller's visible workspace
-to fixed in-memory fixtures; personal plans remain stored separately. Editing
-is rejected at the controller boundary while preview is active. Preview is not
-persisted and ends after process restart. A banner labels every destination,
-and sample progress includes its fixed example week.
+## Android enforcement
 
-Demo progress is a separate fixture type, not real session history. It cannot
-be imported or counted as personal activity. Sample total: four sessions,
-170 minutes. Elapsed session time is not evidence of concentration.
+`intent/restrictions` exposes status/clock, launcher-app catalog, access settings,
+and versioned policy apply. A policy includes a revision, session ID, title,
+boot ID, monotonic deadline, selected packages, and per-package grant deadlines.
+Older revisions are rejected; the service checks deadline and boot independently.
 
-## Android boundary
+Opt-in app usage access detects the foreground package. Display-over-other-apps
+access permits a native pause overlay, with Open Intent and Go home actions.
+A user-started `specialUse` foreground service carries a visible notification
+and polls while a restricted session is armed. It stops at expiry or revoked
+access and hides overlays when the screen is off or the keyguard is locked.
+Launcher, dialer, maps, settings, system permission surfaces, Intent and NO LEAN
+are protected at both selection/apply and enforcement boundaries.
 
-The native activity is a plain `FlutterActivity`. Phase 1 registers no custom
-services, receivers, app widgets, app-monitoring channels, or geofences.
-There are no usage, location, notification, overlay, microphone, or biometric
-permissions. Debug/profile use Flutter's normal Internet permission for tools;
-the release manifest does not request Internet. Android backup/device-transfer
-rules exclude Intent data. Phase 1 provides no portable backup or encryption of
-the whole workspace; uninstalling Intent can lose its local plans.
+No accessibility service, full-screen notification intent, location permission,
+all-packages permission or recovery component is used. Native views are
+scrollable for large text. The service is cooperative self-management, not
+parental/device-owner enforcement: force-stop, revoked access and OEM limits
+can stop it. Service response/heartbeat indicates recent operation, not proof
+of continuous enforcement. Lost apply acknowledgement is retried explicitly/on
+resume; essentials always remain reachable.
 
-## Extraction strategy
+Android's [foreground-service rules](https://developer.android.com/develop/background-work/services/fgs/restrictions-bg-start)
+and [overlay type](https://developer.android.com/reference/android/view/WindowManager.LayoutParams#TYPE_APPLICATION_OVERLAY)
+shape this boundary. Production energy, background/reboot, OEM and accessibility
+acceptance remain in the release matrix.
 
-Keep NO LEAN unchanged. In Phase 2, introduce focused session and restriction
-gateways in Intent. Extract a shared library only after a concrete adapter has
-been generalized and contract-tested; do not add an umbrella recovery
-controller as an Intent dependency.
+## Demo and privacy
 
-Future boundaries are sessions, context/rules, interventions, journal, insights,
-and platform integration. Their interfaces should not be created as empty
-frameworks ahead of a working user journey. Native enforcement will require a
-versioned configuration contract, acknowledgement, and explicit degraded states.
-
-No backend is required for the first usable product. Optional synchronization
-would be a separate design with authentication, conflict and deletion rules.
+Demo stays opt-in, read-only, in memory, and ends after restart. It cannot be
+entered during an active session and cannot start sessions or arm restrictions.
+Its fixtures remain distinct from real progress. Personal data stays local;
+release requests no Internet access. The workspace is plaintext inside the app
+sandbox, not an encrypted vault. Android backup/transfer remain disabled; a
+portable backup/restore flow is still pending. Notifications use a generic title.

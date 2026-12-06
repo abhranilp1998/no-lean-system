@@ -15,8 +15,10 @@ void main() {
           .readAsStringSync();
       expect(manifest, contains('android:label="Intent"'));
       expect(manifest, contains('android:allowBackup="false"'));
-      expect(manifest, isNot(contains('uses-permission')));
-      expect(manifest, isNot(contains('<service')));
+      expect(manifest, contains('android:name=".FocusRestrictionService"'));
+      expect(manifest, isNot(contains('ACCESS_FINE_LOCATION')));
+      expect(manifest, isNot(contains('BIND_ACCESSIBILITY_SERVICE')));
+      expect(manifest, isNot(contains('com.nolean')));
       expect(manifest, isNot(contains('<receiver')));
       final sources = Directory('lib')
           .listSync(recursive: true)
@@ -25,7 +27,11 @@ void main() {
       for (final file in sources) {
         final source = file.readAsStringSync();
         expect(source, isNot(contains('package:no_lean/')), reason: file.path);
-        expect(source, isNot(contains('MethodChannel(')), reason: file.path);
+        expect(
+          source,
+          isNot(contains("MethodChannel('no_lean/")),
+          reason: file.path,
+        );
         expect(
           source,
           isNot(contains('recovery/current.json')),

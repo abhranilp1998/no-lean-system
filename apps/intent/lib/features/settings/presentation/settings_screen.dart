@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/widgets/page_layout.dart';
 import '../../planning/application/workspace_controller.dart';
+import '../../restrictions/presentation/permission_panel.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -25,7 +26,11 @@ class SettingsScreen extends ConsumerWidget {
               'plans stay unchanged. Preview ends when the app restarts.',
             ),
             value: controller.demoEnabled,
-            onChanged: controller.isSaving ? null : controller.setDemo,
+            onChanged:
+                controller.isSaving ||
+                    controller.workspace.activeSession != null
+                ? null
+                : controller.setDemo,
           ),
         ),
         const InfoCard(
@@ -36,18 +41,11 @@ class SettingsScreen extends ConsumerWidget {
               'This version does not provide backup or restore yet.',
           icon: Icons.lock_outline_rounded,
         ),
-        const InfoCard(
-          title: 'No monitoring is active',
-          body:
-              'Intent does not monitor app usage, location, or notifications '
-              'in this version. Future features will ask for access when '
-              'you choose to enable them.',
-          icon: Icons.shield_outlined,
-        ),
+        if (!controller.demoEnabled) const PermissionPanel(),
         const InfoCard(
           title: 'Intent · Early preview',
           body:
-              'Phase 1: plans, navigation, and sample workspace. '
+              'Focus sessions, selected-app restrictions, temporary breaks, and reflections. '
               'A calmer place to prepare for what matters.',
           icon: Icons.spa_outlined,
         ),

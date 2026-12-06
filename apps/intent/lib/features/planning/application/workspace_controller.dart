@@ -52,7 +52,11 @@ class WorkspaceController extends ChangeNotifier {
   }
 
   void setDemo(bool enabled) {
-    if (status != WorkspaceStatus.ready || isSaving) return;
+    if (status != WorkspaceStatus.ready ||
+        isSaving ||
+        _workspace.activeSession != null) {
+      return;
+    }
     _demoEnabled = enabled;
     _changed();
   }
@@ -66,26 +70,36 @@ class WorkspaceController extends ChangeNotifier {
     if (status != WorkspaceStatus.ready || _demoEnabled) {
       return Future.error(StateError('Your workspace is not editable.'));
     }
+    return update((current) {
+      final profile = FocusProfile(
+        id: _newId(),
+        name: title.trim(),
+        durationMinutes: durationMinutes,
+      );
+      final goal = IntentGoal(
+        id: _newId(),
+        title: title.trim(),
+        reason: reason.trim(),
+        profileId: profile.id,
+        sessionsPerWeek: sessionsPerWeek,
+      );
+      return current.copyWith(
+        goals: [...current.goals, goal],
+        profiles: [...current.profiles, profile],
+      );
+    });
+  }
+
+  Future<void> update(IntentWorkspace Function(IntentWorkspace) change) {
+    if (status != WorkspaceStatus.ready || _demoEnabled) {
+      return Future.error(StateError('Your workspace is not editable.'));
+    }
     _pendingWrites++;
     _changed();
     final operation = _writes
         .then((_) async {
-          final profile = FocusProfile(
-            id: _newId(),
-            name: title.trim(),
-            durationMinutes: durationMinutes,
-          );
-          final goal = IntentGoal(
-            id: _newId(),
-            title: title.trim(),
-            reason: reason.trim(),
-            profileId: profile.id,
-            sessionsPerWeek: sessionsPerWeek,
-          );
-          final next = IntentWorkspace(
-            goals: [..._workspace.goals, goal],
-            profiles: [..._workspace.profiles, profile],
-          );
+          final next = change(_workspace)
+              .copyWith(revision: _workspace.revision + 1);
           await _repository.write(next);
           // Commit UI state only after persistence succeeds.
           _workspace = next;

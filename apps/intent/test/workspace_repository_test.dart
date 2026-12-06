@@ -21,6 +21,47 @@ void main() {
     expect(await support.list().toList(), isEmpty);
   });
 
+  test('v1 source survives multiple v2 commits byte for byte', () async {
+    final json = DemoWorkspace.create().toJson()..['version'] = 1;
+    json.remove('sessions');
+    json.remove('revision');
+    for (final profile in json['profiles'] as List) {
+      (profile as Map).remove('apps');
+    }
+    final current = File('${support.path}/intent/workspace.json');
+    await current.parent.create();
+    final original = jsonEncode(json);
+    await current.writeAsString(original);
+    final migrated = (await repository.read())!;
+    await repository.write(migrated);
+    await repository.write(migrated.copyWith(revision: 2));
+    final preserved = await current.parent
+        .list()
+        .where((file) => file.path.contains('legacy-v1-'))
+        .toList();
+    expect(preserved.length, 1);
+    expect(await File(preserved.single.path).readAsString(), original);
+    expect((await repository.read())!.goals.first.id, 'demo-goal-study');
+  });
+
+  test(
+    'writer refuses a current workspace changed to a future schema',
+    () async {
+      await repository.write(IntentWorkspace());
+      final current = File('${support.path}/intent/workspace.json');
+      final original = jsonEncode({
+        ...IntentWorkspace().toJson(),
+        'version': 999,
+      });
+      await current.writeAsString(original);
+      await expectLater(
+        repository.write(IntentWorkspace()),
+        throwsA(isA<UnsupportedWorkspaceVersion>()),
+      );
+      expect(await current.readAsString(), original);
+    },
+  );
+
   test(
     'round trip and previous commit preserve sibling recovery data',
     () async {

@@ -129,7 +129,7 @@ class _IntentionEditorState extends ConsumerState<IntentionEditor> {
                   ),
                   const SizedBox(height: 20),
                   const Text(
-                    'This saves a plan. Timers and app restrictions will be added in a later version.',
+                    'This saves a plan. Prepare a focus session from Plans when you are ready.',
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 20),

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/widgets/page_layout.dart';
 import '../application/workspace_controller.dart';
 import 'intention_editor.dart';
+import '../../sessions/presentation/session_setup_screen.dart';
 
 class PlansScreen extends ConsumerWidget {
   const PlansScreen({super.key});
@@ -46,11 +47,25 @@ class PlansScreen extends ConsumerWidget {
               '${workspace.profiles.firstWhere((profile) => profile.id == goal.profileId).durationMinutes} minutes per session · ${goal.sessionsPerWeek} sessions per week',
             ].join('\n\n'),
             icon: Icons.flag_outlined,
+            action: controller.demoEnabled
+                ? null
+                : FilledButton(
+                    onPressed:
+                        controller.isSaving || workspace.activeSession != null
+                        ? null
+                        : () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) =>
+                                  SessionSetupScreen(goalId: goal.id),
+                            ),
+                          ),
+                    child: const Text('Prepare focus session'),
+                  ),
           ),
         const InfoCard(
           title: 'Context comes next',
           body:
-              'Scheduled focus periods, selected-app restrictions, and '
+              'Recurring schedules and '
               'optional place suggestions will build on these plans. '
               'No permissions are needed to plan.',
           icon: Icons.layers_outlined,

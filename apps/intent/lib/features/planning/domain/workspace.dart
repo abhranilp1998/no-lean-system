@@ -1,10 +1,24 @@
-/// Intent's independent v1 format. No recovery-state readers or migrations.
+import '../../sessions/domain/focus_session.dart';
+
+/// Intent-only workspace: v1-compatible reader and v2 writer; no recovery imports.
 class IntentWorkspace {
   IntentWorkspace({
     Iterable<IntentGoal> goals = const [],
     Iterable<FocusProfile> profiles = const [],
+    Iterable<FocusSession> sessions = const [],
+    this.revision = 0,
   }) : goals = List.unmodifiable(goals),
-       profiles = List.unmodifiable(profiles) {
+       profiles = List.unmodifiable(profiles),
+       sessions = List.unmodifiable(sessions) {
+    if (revision < 0 ||
+        this.sessions.where((session) => session.isActive).length > 1 ||
+        this.sessions.map((session) => session.id).toSet().length !=
+            this.sessions.length ||
+        this.sessions.any(
+          (session) => !this.goals.any((goal) => goal.id == session.goalId),
+        )) {
+      throw const FormatException('Invalid session references.');
+    }
     final goalIds = this.goals.map((goal) => goal.id).toSet();
     final profileIds = this.profiles.map((profile) => profile.id).toSet();
     if (goalIds.length != this.goals.length ||
@@ -14,13 +28,31 @@ class IntentWorkspace {
     }
   }
 
-  static const schemaVersion = 1;
+  static const schemaVersion = 2;
+  final int revision;
+  final List<FocusSession> sessions;
+  FocusSession? get activeSession =>
+      sessions.where((session) => session.isActive).firstOrNull;
+
+  IntentWorkspace copyWith({
+    List<IntentGoal>? goals,
+    List<FocusProfile>? profiles,
+    List<FocusSession>? sessions,
+    int? revision,
+  }) => IntentWorkspace(
+    goals: goals ?? this.goals,
+    profiles: profiles ?? this.profiles,
+    sessions: sessions ?? this.sessions,
+    revision: revision ?? this.revision,
+  );
   final List<IntentGoal> goals;
   final List<FocusProfile> profiles;
 
   Map<String, Object?> toJson() => {
     'product': 'intent',
     'version': schemaVersion,
+    'revision': revision,
+    'sessions': sessions.map((session) => session.toJson()).toList(),
     'goals': goals.map((goal) => goal.toJson()).toList(),
     'profiles': profiles.map((profile) => profile.toJson()).toList(),
   };
@@ -29,12 +61,16 @@ class IntentWorkspace {
     if (json['product'] != 'intent') {
       throw const FormatException('This is not an Intent workspace.');
     }
-    if (json['version'] != schemaVersion) {
+    if (json['version'] != 1 && json['version'] != schemaVersion) {
       throw const UnsupportedWorkspaceVersion();
     }
     return IntentWorkspace(
       goals: _records(json, 'goals').map(IntentGoal.fromJson),
       profiles: _records(json, 'profiles').map(FocusProfile.fromJson),
+      sessions: json['version'] == 1
+          ? const []
+          : _records(json, 'sessions').map(FocusSession.fromJson),
+      revision: json['version'] == 1 ? 0 : number(json, 'revision'),
     );
   }
 
@@ -104,7 +140,9 @@ class FocusProfile {
     required this.id,
     required this.name,
     required this.durationMinutes,
-  }) {
+    Iterable<SelectedApp> apps = const [],
+  }) : apps = List.unmodifiable(apps) {
+    parseApps(this.apps.map((app) => app.toJson()).toList());
     if (id.trim().isEmpty ||
         name.trim().isEmpty ||
         name.length > 80 ||
@@ -117,17 +155,20 @@ class FocusProfile {
   final String id;
   final String name;
   final int durationMinutes;
+  final List<SelectedApp> apps;
 
   Map<String, Object?> toJson() => {
     'id': id,
     'name': name,
     'durationMinutes': durationMinutes,
+    'apps': apps.map((app) => app.toJson()).toList(),
   };
 
   factory FocusProfile.fromJson(Map<String, dynamic> json) => FocusProfile(
     id: _string(json, 'id'),
     name: _string(json, 'name'),
     durationMinutes: _integer(json, 'durationMinutes'),
+    apps: json.containsKey('apps') ? parseApps(json['apps']) : const [],
   );
 }
 

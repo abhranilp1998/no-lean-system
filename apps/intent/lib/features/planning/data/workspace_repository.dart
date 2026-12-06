@@ -53,10 +53,19 @@ class FileWorkspaceRepository implements WorkspaceRepository {
     final current = await _file('workspace.json');
     await current.parent.create(recursive: true);
     if (await current.exists()) {
-      await _replace(
-        await _file('previous.json'),
-        await current.readAsString(),
-      );
+      final original = await current.readAsString();
+      final decoded = jsonDecode(original);
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('Invalid current workspace.');
+      }
+      IntentWorkspace.fromJson(decoded);
+      if (decoded['version'] == 1) {
+        final source = await _file(
+          'legacy-v1-${const Uuid().v5(Namespace.url.value, original)}.json',
+        );
+        if (!await source.exists()) await _replace(source, original);
+      }
+      await _replace(await _file('previous.json'), original);
     }
     await _replace(current, jsonEncode(workspace.toJson()));
   }

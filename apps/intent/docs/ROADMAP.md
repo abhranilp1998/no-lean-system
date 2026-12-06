@@ -1,65 +1,71 @@
-# Intent delivery roadmap
+# Intent roadmap and readiness
 
-## Phase 1 — product foundation
+Updated 7 December 2026. Target distribution is **GitHub APK sideloading**.
+A Play Store submission is not a prerequisite for this roadmap.
 
-- [x] Independent Flutter/Android app and local v1 storage.
-- [x] Intent vocabulary, calm visual foundation, Today/Plans/Progress/Settings.
-- [x] Create intentions with motivation, session length, and weekly target.
-- [x] Persist and reload personal intentions; serialize writes and retain prior commit.
-- [x] Explicit read-only demo mode with deterministic synthetic progress.
-- [x] Startup errors preserve damaged/future files and prevent writes.
-- [x] Architecture, isolation decision, setup, and verification documentation.
-- [ ] Physical-device coexistence and TalkBack review before distribution.
+## Where we are now
 
-See [PHASE_1.md](PHASE_1.md) for precise automated/emulator evidence.
+| Milestone | Current state | Before promotion |
+| --- | --- | --- |
+| Product definition | Intent: focus and habit companion; [purpose/problems](PRODUCT.md) documented | Keep claims aligned with implemented behavior. |
+| Phase 1 foundation | Delivered at `5336aed`; independent identity/storage, plans, four tabs, isolated demo | Preserve v1 data in Phase 2 upgrades. |
+| Phase 2 focus journey | Implemented on the same rehaul branch; sessions, restrictions, one-app breaks, reflection | See [PHASE_2.md](PHASE_2.md) for measured verification and open device gates. |
+| GitHub sideload alpha | Local builds; no remote release published by this work | Stable signing, installed-upgrade checks, artifact inventory and truthful release notes. |
+| Production sideload release | Not promoted | Complete reliability, data ownership, accessibility and physical-device matrix below. |
 
-## Phase 2 — one complete focus journey
+## Phase 2 acceptance
 
-Deliver one manual journey before expanding context rules:
+- One manually started session, fixed intention/profile/app snapshot.
+- Start, pause, resume, finish, cancel; persistence and process restart.
+- Selected-app overlay through Intent's own native gateway/service.
+- Essential apps and NO LEAN excluded; Home and access settings remain reachable.
+- One-app timed grants, reason, early end, exact expiry and reboot boundary.
+- Optional saved reflection; recorded timer time is not concentration.
+- v1 read compatibility, immutable migration source and failure-safe commits.
+- Visible permission/service/apply failures and retry; no silent protection claim.
 
-1. Choose a saved intention/profile and selected distracting apps.
-2. Start a session; persist lifecycle and profile snapshot.
-3. Apply restrictions through an Intent-specific Android gateway.
-4. Show the active intention and an explicit temporary break action.
-5. Restore after process interruption; reconcile expired grants.
-6. Finish/cancel and record a reflection without inventing success.
+Automated coverage and emulator observations do not close all physical gates.
 
-Acceptance: offline operation; duplicate-tap protection; no global unlock;
-essential apps remain reachable; configuration acknowledgement/degraded states;
-process-death and permission-revocation checks on a device. Distinguish elapsed
-session time, restriction observations, and user-reported accomplishment.
+## Next: GitHub sideload alpha hardening
 
-Before background writers or multiple independently updated collections, decide
-and test transactional persistence and migration from Intent v1.
+1. Test a same-signer in-place upgrade from the Phase 1 APK with populated
+   Intent plans. Never clear data or force downgrade. Recovery data is excluded.
+2. Verify start, background selected-app entry, break expiry, screen-off/unlock,
+   task dismissal, force-stop/reopen, access revocation and essential exits.
+3. Verify offline start/finish, save failures, future/corrupt workspace handling,
+   reflection retry and v1→v2 preservation.
+4. Complete TalkBack, 200% text, keyboard visibility and reduced-motion checks.
+5. Choose and protect Intent's long-term signing strategy before wider sharing.
+   Do not silently replace the current signer for existing installations.
+6. Record package, version/build, commit, hash, certificate and device matrix.
+   Publish a clearly labeled GitHub prerelease only when authorized.
 
-## Phase 3 — context awareness
+## Phase 3 — context rules
 
-- Recurring schedules, weekday selection, overnight boundaries/timezone policy.
-- Optional place-based profile suggestions, freshness and unknown-location states.
-- Explain which rule matched and how overlapping plans combine.
-- Coordinate reminders and deduplicate background/native callbacks.
-- Versioned native policy, temporary-grant reconciliation, and health reporting.
-
-Acceptance: stale location never implies confirmed presence; duplicates produce
-one intervention; ending one session does not remove another active rule;
-screen-off/reboot and background restrictions are tested explicitly.
+Recurring weekday/overnight schedules, optional place suggestions, observation
+freshness and unknown states, explicit rule explanations, overlapping-plan
+ownership, reminder coordination, energy testing and deeper native recovery.
+Location remains opt-in. A current session is Phase 2's context; location and
+schedule automation must not be claimed before this phase.
 
 ## Phase 4 — habits and reflection
 
-- Explicit reading/journaling check-ins; missing days remain unknown.
-- Activity history and weekly recap derived from recorded events.
-- Evidence thresholds and sample sizes for descriptive pattern summaries.
-- Edit/archive plans with historical snapshots preserved.
+Explicit habit check-ins, versioned plan editing/archive, activity history and
+weekly recap, descriptive pattern summaries with sample sizes, and evidence-aware
+progress. No inference that an unlogged day was successful.
 
-## Phase 5 — release and portfolio
+## Before production sideload releases
 
-- User-controlled validated backup/restore with rehearsal and failure handling.
-- Accessibility, physical-device matrix, and energy/background verification.
-- Independent production signing and version policy for Intent.
-- README demo, architecture diagram, limitations, and measured validation.
-- CV bullets tied only to implemented and verified capabilities.
+- [ ] Validated user-controlled backup/restore and restore rehearsal.
+- [ ] Physical-device matrix (minimum API 24, permission-era APIs, current target,
+      and at least one OEM with aggressive background management).
+- [ ] Energy/battery and long-session/background reliability measurements.
+- [ ] TalkBack and complete large-text/system-accessibility acceptance.
+- [ ] Same-signer populated Intent upgrade plus rollback-as-higher-build procedure.
+- [ ] Privacy documentation, retention/deletion controls and export expectations.
+- [ ] Stable protected signing/backup process and repeatable release checks.
+- [ ] Versioned GitHub release artifacts and complete known-limitations notes.
 
-## Intentionally deferred
-
-Accounts, cloud sync, AI coaching, social features, enterprise monitoring,
-automatic contact messages, recovery-history conversion, and clinical content.
+See [RELEASING.md](RELEASING.md). Accounts, cloud sync, AI coaching, enterprise
+monitoring, social features, clinical content and recovery-history conversion
+remain outside this scope.

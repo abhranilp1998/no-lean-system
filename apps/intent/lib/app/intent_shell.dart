@@ -6,6 +6,7 @@ import '../features/planning/presentation/plans_screen.dart';
 import '../features/progress/presentation/progress_screen.dart';
 import '../features/settings/presentation/settings_screen.dart';
 import '../features/today/presentation/today_screen.dart';
+import '../features/sessions/presentation/session_screen.dart';
 
 class IntentShell extends ConsumerStatefulWidget {
   const IntentShell({super.key});
@@ -59,6 +60,18 @@ class _IntentShellState extends ConsumerState<IntentShell> {
                       ),
                     ],
                   ),
+                ),
+              ),
+            if (controller.workspace.activeSession case final session?)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => SessionScreen(sessionId: session.id),
+                    ),
+                  ),
+                  child: const Text('Open active session'),
                 ),
               ),
             Expanded(
