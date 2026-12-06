@@ -1,5 +1,13 @@
 # NO LEAN
 
+## Intent — separate focus and habit companion
+
+The [Intent app](apps/intent/README.md) is developed independently in
+`apps/intent/`. It has its own Flutter package, Android application ID, version,
+dependencies, and private storage. Root-level run/build commands below continue
+to target NO LEAN. See the [Intent Phase 1 record](apps/intent/docs/PHASE_1.md)
+for scope, verification, and the `coral/intent-rehaul-phase-1` branch.
+
 NO LEAN is an offline-first Android recovery tracker built around a direct intervention loop for the highest-risk hours after work.
 
 ## Included MVP
