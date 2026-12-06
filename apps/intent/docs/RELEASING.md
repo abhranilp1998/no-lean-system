@@ -3,9 +3,9 @@
 ## Independent release identity
 
 - Android package: `dev.abhranilpaul.intent` (never the NO LEAN package).
-- Version source: `apps/intent/pubspec.yaml`; current candidate **0.2.0-dev.1+2**.
-- Workspace schema: 2; compatible readers for Intent v1 and v2.
-- Tags: `intent-v0.2.0-dev.1+2` style, so root `v*` release tools do not treat
+- Version source: `apps/intent/pubspec.yaml`; current candidate **0.3.0-dev.1+3**.
+- Workspace schema: 3; compatible readers for Intent v1, v2 and v3.
+- Tags: `intent-v0.3.0-dev.1+3` style, so root `v*` release tools do not treat
   Intent releases as NO LEAN releases. Root version tooling is not for Intent.
 - Use universal APKs initially; inspect actual APK codes before allocating any
   future build, especially after split-ABI distribution.
@@ -67,10 +67,16 @@ On a disposable emulator/device with populated synthetic Intent data:
 5. Confirm plans/IDs, migration source, sessions, reflections and permissions.
 6. Exercise restrictions with two selected test apps; a break permits only one,
    and native expiry reblocks it without Flutter needing to remain foreground.
-7. Check process restart, screen-off, revocation, essentials and accessibility.
+7. Check schedule-only activation, an already-open app at window start, midnight/
+   overnight and timezone changes. Pause/end/break must leave other owners intact;
+   skip only one occurrence, and verify the next recurrence resumes normally.
+8. Keep location off first (no queries), then opt in through the actual prompt.
+   Check fresh/uncertain/unavailable fixes and opt-out cancellation; no check may
+   start a session or arm restrictions. Approximate-only phones need coverage.
+9. Check process restart, screen-off, revocation, essentials and accessibility.
 
-Once schema 2 has been saved, Phase 1 cannot read it. A corrective rollback must
-be a higher-build release that retains v2 readers, not an old binary downgrade.
+Once schema 3 has been saved, Phase 1/2 cannot read it. A corrective rollback must
+be a higher-build release that retains v3 readers, not an old binary downgrade.
 
 ## GitHub publication gate
 

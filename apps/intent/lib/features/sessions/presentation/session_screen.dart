@@ -1,3 +1,5 @@
+import '../../context/presentation/context_rules_screen.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -70,7 +72,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
         content: Text(
           cancel
               ? 'Your recorded time will remain in history, marked cancelled.'
-              : 'Your recorded time will be saved. You can add a reflection afterward.',
+              : 'Your recorded time will be saved. Armed schedules remain active. You can add a reflection afterward.',
         ),
         actions: [
           TextButton(
@@ -121,7 +123,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
                   ? 'Session cancelled'
                   : 'Session finished',
               body: session.isActive
-                  ? '${session.state == FocusState.paused ? "Paused · restrictions off" : controller.protectionLabel}\n\n${session.apps.isEmpty ? "Timer-only session" : "${session.apps.length} selected apps"}'
+                  ? '${session.state == FocusState.paused ? "Paused · session restrictions off" : controller.protectionLabel}\n\n${session.apps.isEmpty ? "Timer-only session" : "${session.apps.length} selected apps"}'
                   : '${sessionTime(session.accumulatedMs)} recorded session time. This is not a measure of concentration.${session.state == FocusState.interrupted ? " A device restart interrupted timing; unconfirmed time was not added." : ""}',
               icon: Icons.timelapse_rounded,
             ),
@@ -131,7 +133,7 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               if (session.state == FocusState.running)
                 FilledButton(
                   onPressed: disabled ? null : () => _perform(controller.pause),
-                  child: const Text('Pause timer and restrictions'),
+                  child: const Text('Pause session timer'),
                 )
               else
                 FilledButton(
@@ -172,6 +174,15 @@ class _SessionScreenState extends ConsumerState<SessionScreen> {
               TextButton(
                 onPressed: disabled ? null : () => _end(true),
                 child: const Text('Cancel session'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                    builder: (_) => const ContextRulesScreen(),
+                  ),
+                ),
+                child: const Text('Manage context rules'),
               ),
               TextButton(
                 onPressed: disabled ? null : controller.sync,

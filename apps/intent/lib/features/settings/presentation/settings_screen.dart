@@ -23,12 +23,13 @@ class SettingsScreen extends ConsumerWidget {
             title: const Text('Demo preview'),
             subtitle: const Text(
               'Explore sample plans and progress. Your own '
-              'plans stay unchanged. Preview ends when the app restarts.',
+              'plans stay unchanged. Finish sessions and disarm schedules before preview. Preview ends when the app restarts.',
             ),
             value: controller.demoEnabled,
             onChanged:
                 controller.isSaving ||
-                    controller.workspace.activeSession != null
+                    (controller.workspace.activeSession != null ||
+                        controller.workspace.schedulesArmed)
                 ? null
                 : controller.setDemo,
           ),

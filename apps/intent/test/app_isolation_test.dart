@@ -16,7 +16,7 @@ void main() {
       expect(manifest, contains('android:label="Intent"'));
       expect(manifest, contains('android:allowBackup="false"'));
       expect(manifest, contains('android:name=".FocusRestrictionService"'));
-      expect(manifest, isNot(contains('ACCESS_FINE_LOCATION')));
+      expect(manifest, isNot(contains('ACCESS_BACKGROUND_LOCATION')));
       expect(manifest, isNot(contains('BIND_ACCESSIBILITY_SERVICE')));
       expect(manifest, isNot(contains('com.nolean')));
       expect(manifest, isNot(contains('<receiver')));

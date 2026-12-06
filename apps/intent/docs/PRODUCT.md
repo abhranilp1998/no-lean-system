@@ -16,7 +16,10 @@ without an account, server, or recovery/clinical context.
 
 | Problem | Intent's response | Evidence boundary |
 | --- | --- | --- |
-| Opening distracting apps automatically | User-selected restrictions during a running focus session | Permission/service health is visible; not tamper-proof device management. |
+| Opening distracting apps automatically | User-selected restrictions during a session or recurring schedule | Permission/service health is visible; not tamper-proof device management. |
+| Forgetting to start a planned routine | Weekday/overnight schedules and explicit review suggestions | Schedules protect apps without creating fictional sessions. |
+| Wanting a cue in a useful place | Optional foreground nearby-place suggestion | Fresh, accurate fixes only; no automatic session or background tracking. |
+| Confusing overlapping plans | Independent owner names and date-scoped schedule skips | Ending a session releases only its owner. |
 | Losing track of planned focus time | A persistent, resumable timer attached to an intention | Session time does not establish concentration. |
 | An interruption derails the whole plan | A reasoned, expiring break for one app; optional explicit pause/resume | A per-app break does not grant access to every selected app. |
 | Not knowing which routines help | Saved session outcomes and optional reflection | Helpfulness is user-reported; no causal or clinical claims. |
@@ -32,11 +35,9 @@ let me record what I actually accomplished.”
 
 - Phase 1 is committed at `5336aed`: independent app identity/storage, planning,
   four destinations, explicit isolated demo, and failure-safe persistence.
-- Phase 2 implements the first real focus journey: sessions, app selection,
+- Phase 2 delivered the first real focus journey: sessions, app selection,
   native restrictions, temporary grants, interruption recovery, and reflection.
-- Recurring schedules, place suggestions and richer habit analysis remain
-  later phases. Context in Phase 2 means an explicitly active session and
-  the selected foreground app.
+- Phase 3 adds recurring weekday/overnight schedules, opt-in foreground place suggestions, and independent overlap ownership. Richer habit analysis remains later work. Context rules never invent completed sessions.
 - Distribution target: versioned APKs through **GitHub prereleases/releases**
   for sideloading. No Play Store release is required for this stage. Publishing
   is a separate action after the release gates in [RELEASING.md](RELEASING.md).

@@ -1,3 +1,5 @@
+import '../../context/presentation/context_rules_screen.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -62,14 +64,16 @@ class PlansScreen extends ConsumerWidget {
                     child: const Text('Prepare focus session'),
                   ),
           ),
-        const InfoCard(
-          title: 'Context comes next',
-          body:
-              'Recurring schedules and '
-              'optional place suggestions will build on these plans. '
-              'No permissions are needed to plan.',
-          icon: Icons.layers_outlined,
-        ),
+        if (!controller.demoEnabled)
+          OutlinedButton(
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => const ContextRulesScreen(),
+              ),
+            ),
+            child: const Text('Context rules'),
+          ),
       ],
     );
   }

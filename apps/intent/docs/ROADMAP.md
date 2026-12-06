@@ -10,6 +10,7 @@ A Play Store submission is not a prerequisite for this roadmap.
 | Product definition | Intent: focus and habit companion; [purpose/problems](PRODUCT.md) documented | Keep claims aligned with implemented behavior. |
 | Phase 1 foundation | Delivered at `5336aed`; independent identity/storage, plans, four tabs, isolated demo | Preserve v1 data in Phase 2 upgrades. |
 | Phase 2 focus journey | Implemented on the same rehaul branch; sessions, restrictions, one-app breaks, reflection | See [PHASE_2.md](PHASE_2.md) for measured verification and open device gates. |
+| Phase 3 context rules | Implemented on the same branch: schedules, optional foreground place suggestions, overlap ownership | [Feature notes](FEATURE_PROGRESS.md) and [verification](PHASE_3.md); physical gates remain open. |
 | GitHub sideload alpha | Local builds; no remote release published by this work | Stable signing, installed-upgrade checks, artifact inventory and truthful release notes. |
 | Production sideload release | Not promoted | Complete reliability, data ownership, accessibility and physical-device matrix below. |
 
@@ -28,25 +29,30 @@ Automated coverage and emulator observations do not close all physical gates.
 
 ## Next: GitHub sideload alpha hardening
 
-1. Test a same-signer in-place upgrade from the Phase 1 APK with populated
-   Intent plans. Never clear data or force downgrade. Recovery data is excluded.
+1. Complete the physical same-signer populated Intent upgrade matrix from
+   previously distributed builds. Phase 1→2 and Phase 2→3 emulator upgrades passed. Never clear data or force downgrade. Recovery data is excluded.
 2. Verify start, background selected-app entry, break expiry, screen-off/unlock,
    task dismissal, force-stop/reopen, access revocation and essential exits.
 3. Verify offline start/finish, save failures, future/corrupt workspace handling,
-   reflection retry and v1→v2 preservation.
+   reflection retry and v1/v2→v3 preservation.
 4. Complete TalkBack, 200% text, keyboard visibility and reduced-motion checks.
 5. Choose and protect Intent's long-term signing strategy before wider sharing.
    Do not silently replace the current signer for existing installations.
 6. Record package, version/build, commit, hash, certificate and device matrix.
    Publish a clearly labeled GitHub prerelease only when authorized.
 
-## Phase 3 — context rules
+## Phase 3 — delivered scope
 
-Recurring weekday/overnight schedules, optional place suggestions, observation
-freshness and unknown states, explicit rule explanations, overlapping-plan
-ownership, reminder coordination, energy testing and deeper native recovery.
-Location remains opt-in. A current session is Phase 2's context; location and
-schedule automation must not be claimed before this phase.
+Recurring weekday/overnight schedules with explicit arming, date-scoped skips,
+foreground-only place suggestions, freshness/accuracy uncertainty, matching-owner
+explanations, and coalesced suggestions are implemented. Native schedules work
+independently of sessions; stopping one owner leaves the others intact. Location
+never starts sessions or restrictions automatically. Per-feature usage/progress
+is tracked in [FEATURE_PROGRESS.md](FEATURE_PROGRESS.md).
+
+No exact-alarm, boot auto-start, background geofence, push reminder or continuous
+monitoring guarantee is added. Physical overnight/travel, energy, GPS/coarse-only
+and TalkBack/OEM acceptance remain release gates.
 
 ## Phase 4 — habits and reflection
 

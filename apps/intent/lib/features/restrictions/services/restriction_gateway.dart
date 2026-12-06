@@ -1,3 +1,5 @@
+import '../../context/domain/context_rules.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -19,8 +21,10 @@ class RestrictionStatus {
     this.running = false,
     this.revision = -1,
     this.heartbeatElapsedMs = 0,
+    this.local,
   });
   final ClockPoint clock;
+  final LocalMoment? local;
   final bool supported, usageAccess, overlay, notifications, running;
   final int revision, heartbeatElapsedMs;
   bool get permissionsReady =>
@@ -29,7 +33,7 @@ class RestrictionStatus {
       running &&
       heartbeatElapsedMs > 0 &&
       clock.elapsedMs >= heartbeatElapsedMs &&
-      clock.elapsedMs - heartbeatElapsedMs < 5000;
+      clock.elapsedMs - heartbeatElapsedMs < 30000;
 }
 
 abstract interface class RestrictionGateway {
@@ -60,6 +64,15 @@ class AndroidRestrictionGateway implements RestrictionGateway {
           elapsedMs: number(json, 'elapsedMs'),
           bootId: text(json, 'bootId'),
         ),
+        local: json['localDateKey'] is String
+            ? LocalMoment(
+                dateKey: text(json, 'localDateKey'),
+                previousDateKey: text(json, 'previousDateKey'),
+                weekday: number(json, 'weekday'),
+                minute: number(json, 'minute'),
+                zone: text(json, 'timeZone'),
+              )
+            : null,
         supported: true,
         usageAccess: json['usageAccess'] == true,
         overlay: json['overlay'] == true,

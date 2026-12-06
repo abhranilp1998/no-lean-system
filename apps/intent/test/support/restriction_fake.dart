@@ -1,3 +1,4 @@
+import 'package:intent/features/context/domain/context_rules.dart';
 import 'package:intent/features/restrictions/services/restriction_gateway.dart';
 import 'package:intent/features/sessions/domain/focus_session.dart';
 
@@ -8,6 +9,13 @@ class FakeRestrictionGateway implements RestrictionGateway {
   bool permissions = true;
   bool failApply = false;
   int revision = -1;
+  LocalMoment? localOverride;
+  bool armed(Map<String, Object?>? value) =>
+      value?['enabled'] == true ||
+      ((value?['schedules'] as List?) ?? []).any(
+        (rule) =>
+            rule['enabled'] == true && (rule['packages'] as List).isNotEmpty,
+      );
   Map<String, Object?>? policy;
   final applied = <Map<String, Object?>>[];
   void advance(int milliseconds) {
@@ -22,13 +30,18 @@ class FakeRestrictionGateway implements RestrictionGateway {
     usageAccess: permissions,
     overlay: permissions,
     notifications: permissions,
-    running: policy?['enabled'] == true && permissions,
+    local:
+        localOverride ??
+        LocalMoment.fromDate(
+          DateTime.fromMillisecondsSinceEpoch(utc, isUtc: true),
+        ),
+    running: armed(policy) && permissions,
     revision: revision,
     heartbeatElapsedMs: elapsed,
   );
   @override
   Future<void> apply(Map<String, Object?> value) async {
-    if (failApply || (!permissions && value['enabled'] == true)) {
+    if (failApply || (!permissions && armed(value))) {
       throw StateError('native unavailable');
     }
     policy = value;

@@ -1,3 +1,5 @@
+import '../../context/presentation/context_suggestions.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -56,6 +58,7 @@ class TodayScreen extends ConsumerWidget {
             ),
           ),
         ),
+        const ContextSuggestions(),
         const InfoCard(
           title: 'Your pace. Your choices.',
           body:
@@ -77,7 +80,8 @@ class TodayScreen extends ConsumerWidget {
             ),
           ),
         if (!controller.demoEnabled &&
-            controller.workspace.activeSession == null)
+            controller.workspace.activeSession == null &&
+            !controller.workspace.schedulesArmed)
           TextButton(
             onPressed: controller.isSaving
                 ? null

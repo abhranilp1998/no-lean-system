@@ -1,7 +1,7 @@
 name: intent
 description: An offline-first context-aware focus and habit companion.
 publish_to: none
-version: 0.2.0-dev.1+2
+version: 0.3.0-dev.1+3
 
 environment:
   sdk: ^3.13.0

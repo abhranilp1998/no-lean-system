@@ -59,9 +59,9 @@ class FileWorkspaceRepository implements WorkspaceRepository {
         throw const FormatException('Invalid current workspace.');
       }
       IntentWorkspace.fromJson(decoded);
-      if (decoded['version'] == 1) {
+      if ((decoded['version'] as int) < IntentWorkspace.schemaVersion) {
         final source = await _file(
-          'legacy-v1-${const Uuid().v5(Namespace.url.value, original)}.json',
+          'legacy-v${decoded['version']}-${const Uuid().v5(Namespace.url.value, original)}.json',
         );
         if (!await source.exists()) await _replace(source, original);
       }

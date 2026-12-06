@@ -85,7 +85,7 @@ void main() {
     await tap(tester, 'End break now');
     expect(gateway.policy!['grants'], isEmpty);
     gateway.advance(30000);
-    await tap(tester, 'Pause timer and restrictions');
+    await tap(tester, 'Pause session timer');
     expect(repository.saved!.activeSession!.state, FocusState.paused);
     expect(gateway.policy!['enabled'], isFalse);
     await tap(tester, 'Resume session');

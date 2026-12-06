@@ -54,7 +54,8 @@ class WorkspaceController extends ChangeNotifier {
   void setDemo(bool enabled) {
     if (status != WorkspaceStatus.ready ||
         isSaving ||
-        _workspace.activeSession != null) {
+        _workspace.activeSession != null ||
+        _workspace.schedulesArmed) {
       return;
     }
     _demoEnabled = enabled;

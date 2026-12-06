@@ -13,9 +13,9 @@ class PermissionPanel extends ConsumerWidget {
     return InfoCard(
       title: 'Your choice to restrict apps',
       body:
-          'During a session, Intent uses app usage access to detect selected '
+          'During a session or matching schedule, Intent uses app usage access to detect selected '
           'apps and display-over-other-apps access to show a pause screen. '
-          'A notification keeps the restriction service visible. Intent does '
+          'A notification keeps the service visible, including while schedules await their windows. Intent does '
           'not read app content or use accessibility access. Essential apps '
           'and NO LEAN stay accessible.',
       icon: Icons.shield_outlined,

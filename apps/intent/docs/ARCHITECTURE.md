@@ -10,12 +10,19 @@ Android components, dependencies, versions and generated outputs live under
 `apps/intent`. No recovery package, service, file, preference namespace or
 migration is imported. NO LEAN and its preview packages cannot be restricted.
 
-## Phase 2 composition
+## Current composition (Phase 3)
 
 ```mermaid
 flowchart TD
   UI[Today / Plans / Progress / Settings] --> Workspace[WorkspaceController: serialized commits]
-  UI --> Sessions[SessionController: lifecycle and native sync]
+  UI --> Context[Context rules / independent owners]
+  Context --> Workspace
+  Context --> Sessions[SessionController: lifecycle and native sync]
+  UI --> Places[PlaceController: opt-in foreground observations]
+  Places --> Location[PlaceGateway / Android one-shot location]
+  Places --> Suggestions[Coalesced suggestions by intention]
+  Context --> Suggestions
+  UI --> Sessions
   Sessions --> Workspace
   Workspace --> Models[Validated workspace / profiles / session snapshots]
   Workspace --> Store[FileWorkspaceRepository: atomic snapshot]
@@ -32,17 +39,16 @@ enforcement. Screens own forms, not lifecycle decisions.
 
 ## Persistence and migration
 
-The workspace remains `<Intent support>/intent/workspace.json`. Schema **2**
-adds sessions, profile app selections and a monotonically increasing revision.
+The workspace remains `<Intent support>/intent/workspace.json`. Schema **3** retains sessions, profiles and revision, and adds schedules, saved places and a default-off place preference. Schema 1/2 readers remain.
 Schema **1** remains readable with empty sessions/app selections and revision 0.
-Reading is migration-free: a v1 file is rewritten only after a successful user
-mutation. Before the first v2 commit an immutable `legacy-v1-<content UUID>.json`
+Reading is migration-free: a v1/v2 file is rewritten only after a successful
+user mutation. Before a newer-schema commit an immutable `legacy-v<version>-<content UUID>.json`
 copy retains the original bytes, even after `previous.json` rotates.
 
 The repository validates the current file again before replacement, flushes and
 verifies a unique staging file, preserves the previous commit, then renames.
 Damaged, foreign and future formats never become empty writable defaults.
-All goal/profile/session/reflection mutations use one serialized snapshot queue;
+All plan/context/session/reflection mutations use one serialized snapshot queue;
 UI state changes only after a successful durable write. No background component
 writes the workspace. Native preferences hold only a reconstructible policy,
 not a second session history or journal.
@@ -77,19 +83,17 @@ changes an existing session's snapshot.
 ## Android enforcement
 
 `intent/restrictions` exposes status/clock, launcher-app catalog, access settings,
-and versioned policy apply. A policy includes a revision, session ID, title,
+and versioned policy apply. Native policy version 2 adds independent recurring schedules. A policy includes a revision, session ID, title,
 boot ID, monotonic deadline, selected packages, and per-package grant deadlines.
 Older revisions are rejected; the service checks deadline and boot independently.
 
 Opt-in app usage access detects the foreground package. Display-over-other-apps
 access permits a native pause overlay, with Open Intent and Go home actions.
-A user-started `specialUse` foreground service carries a visible notification
-and polls while a restricted session is armed. It stops at expiry or revoked
-access and hides overlays when the screen is off or the keyguard is locked.
+A user-armed `specialUse` foreground service carries a visible notification while any app schedule or session is armed. Matching windows poll at 750 ms; idle schedules check about every five seconds without querying foreground apps. Clock/timezone broadcasts refresh evaluation. It stops when no owners remain armed or access is revoked and hides overlays when the screen is off or the keyguard is locked.
 Launcher, dialer, maps, settings, system permission surfaces, Intent and NO LEAN
 are protected at both selection/apply and enforcement boundaries.
 
-No accessibility service, full-screen notification intent, location permission,
+No accessibility service, full-screen notification intent, background location permission,
 all-packages permission or recovery component is used. Native views are
 scrollable for large text. The service is cooperative self-management, not
 parental/device-owner enforcement: force-stop, revoked access and OEM limits
@@ -105,8 +109,15 @@ acceptance remain in the release matrix.
 ## Demo and privacy
 
 Demo stays opt-in, read-only, in memory, and ends after restart. It cannot be
-entered during an active session and cannot start sessions or arm restrictions.
+entered during an active session or while app schedules are armed, and cannot
+start sessions or arm restrictions.
 Its fixtures remain distinct from real progress. Personal data stays local;
 release requests no Internet access. The workspace is plaintext inside the app
 sandbox, not an encrypted vault. Android backup/transfer remain disabled; a
 portable backup/restore flow is still pending. Notifications use a generic title.
+
+## Phase 3 context boundaries
+
+See the [feature notes](FEATURE_PROGRESS.md). Schedules have independent owner IDs and app snapshots. Native enforcement unions matching owners; session grants/pause/end affect only their owner. Date-scoped skips survive edits and do not affect the next recurrence. Times follow local minute membership, including repeated DST minutes. Native clock context keeps Dart explanations consistent.
+
+Opt-in place suggestions use one foreground request (15-second bound), canceled on background/opt-out. Recent observations stay in RAM, expire after two minutes, and must fit inside the radius including accuracy. Place matches never enter native restriction policies or start sessions. Matching reasons coalesce by intention ID. The workspace remains single-writer; no background history writer is added.

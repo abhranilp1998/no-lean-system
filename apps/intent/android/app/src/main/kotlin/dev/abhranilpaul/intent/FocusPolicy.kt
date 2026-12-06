@@ -10,6 +10,7 @@ data class FocusPolicy(
     val deadline: Long,
     val packages: Set<String>,
     val grants: Map<String, Long>,
+    val schedules: List<SchedulePolicy> = emptyList(),
 ) {
     fun active(now: Long, boot: String): Boolean =
         enabled && bootId == boot && now >= 0 && now < deadline && packages.isNotEmpty()
@@ -17,6 +18,16 @@ data class FocusPolicy(
     fun blocks(pkg: String, now: Long, boot: String, essential: Set<String>): Boolean =
         active(now, boot) && pkg in packages && pkg !in essential &&
             !alwaysEssential(pkg) && now >= (grants[pkg] ?: 0L)
+
+    fun armed(now: Long, boot: String): Boolean = active(now, boot) || schedules.any { it.enabled && it.packages.isNotEmpty() }
+    fun owners(pkg: String, now: Long, boot: String, essential: Set<String>, local: LocalMoment): List<String> {
+        if (pkg in essential || alwaysEssential(pkg)) return emptyList()
+        val result = mutableListOf<Pair<String, String>>()
+        if (blocks(pkg, now, boot, essential)) result.add("session:$sessionId" to title)
+        for (rule in schedules) if (pkg in rule.packages && rule.occurrence(local) != null) result.add("schedule:${rule.id}" to rule.name)
+        return result.sortedBy { it.first }.map { it.second }
+    }
+    fun anyActive(now: Long, boot: String, local: LocalMoment): Boolean = active(now, boot) || schedules.any { it.packages.isNotEmpty() && it.occurrence(local) != null }
 
     companion object {
         fun alwaysEssential(pkg: String): Boolean = pkg == "dev.abhranilpaul.intent" ||

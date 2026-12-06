@@ -56,7 +56,7 @@ void main() {
     ]);
     expect(migrated.sessions, isEmpty);
     expect(migrated.profiles.every((profile) => profile.apps.isEmpty), isTrue);
-    expect(migrated.toJson()['version'], 2);
+    expect(migrated.toJson()['version'], 3);
   });
 
   test(

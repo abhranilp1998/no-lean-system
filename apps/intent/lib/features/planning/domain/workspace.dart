@@ -1,15 +1,35 @@
+import '../../context/domain/context_rules.dart';
 import '../../sessions/domain/focus_session.dart';
 
-/// Intent-only workspace: v1-compatible reader and v2 writer; no recovery imports.
+/// Intent-only workspace: v1/v2-compatible reader and v3 writer; no recovery imports.
 class IntentWorkspace {
   IntentWorkspace({
     Iterable<IntentGoal> goals = const [],
     Iterable<FocusProfile> profiles = const [],
     Iterable<FocusSession> sessions = const [],
     this.revision = 0,
+    Iterable<ScheduleRule> schedules = const [],
+    Iterable<SavedPlace> places = const [],
+    this.placeSuggestionsEnabled = false,
   }) : goals = List.unmodifiable(goals),
        profiles = List.unmodifiable(profiles),
-       sessions = List.unmodifiable(sessions) {
+       sessions = List.unmodifiable(sessions),
+       schedules = List.unmodifiable(schedules),
+       places = List.unmodifiable(places) {
+    if (this.schedules.length > 20 ||
+        this.places.length > 20 ||
+        this.schedules.map((rule) => rule.id).toSet().length !=
+            this.schedules.length ||
+        this.places.map((place) => place.id).toSet().length !=
+            this.places.length ||
+        this.schedules.any(
+          (rule) => !this.goals.any((goal) => goal.id == rule.goalId),
+        ) ||
+        this.places.any(
+          (place) => !this.goals.any((goal) => goal.id == place.goalId),
+        )) {
+      throw const FormatException('Invalid context references.');
+    }
     if (revision < 0 ||
         this.sessions.where((session) => session.isActive).length > 1 ||
         this.sessions.map((session) => session.id).toSet().length !=
@@ -28,7 +48,12 @@ class IntentWorkspace {
     }
   }
 
-  static const schemaVersion = 2;
+  static const schemaVersion = 3;
+  final List<ScheduleRule> schedules;
+  final List<SavedPlace> places;
+  final bool placeSuggestionsEnabled;
+  bool get schedulesArmed =>
+      schedules.any((rule) => rule.enabled && rule.apps.isNotEmpty);
   final int revision;
   final List<FocusSession> sessions;
   FocusSession? get activeSession =>
@@ -39,11 +64,18 @@ class IntentWorkspace {
     List<FocusProfile>? profiles,
     List<FocusSession>? sessions,
     int? revision,
+    List<ScheduleRule>? schedules,
+    List<SavedPlace>? places,
+    bool? placeSuggestionsEnabled,
   }) => IntentWorkspace(
     goals: goals ?? this.goals,
     profiles: profiles ?? this.profiles,
     sessions: sessions ?? this.sessions,
     revision: revision ?? this.revision,
+    schedules: schedules ?? this.schedules,
+    places: places ?? this.places,
+    placeSuggestionsEnabled:
+        placeSuggestionsEnabled ?? this.placeSuggestionsEnabled,
   );
   final List<IntentGoal> goals;
   final List<FocusProfile> profiles;
@@ -52,6 +84,9 @@ class IntentWorkspace {
     'product': 'intent',
     'version': schemaVersion,
     'revision': revision,
+    'schedules': schedules.map((rule) => rule.toJson()).toList(),
+    'places': places.map((place) => place.toJson()).toList(),
+    'placeSuggestionsEnabled': placeSuggestionsEnabled,
     'sessions': sessions.map((session) => session.toJson()).toList(),
     'goals': goals.map((goal) => goal.toJson()).toList(),
     'profiles': profiles.map((profile) => profile.toJson()).toList(),
@@ -61,10 +96,21 @@ class IntentWorkspace {
     if (json['product'] != 'intent') {
       throw const FormatException('This is not an Intent workspace.');
     }
-    if (json['version'] != 1 && json['version'] != schemaVersion) {
+    if (![1, 2, schemaVersion].contains(json['version'])) {
       throw const UnsupportedWorkspaceVersion();
     }
+    if (json['version'] == 3 && json['placeSuggestionsEnabled'] is! bool) {
+      throw const FormatException('Invalid place preference.');
+    }
     return IntentWorkspace(
+      schedules: json['version'] == 3
+          ? _records(json, 'schedules').map(ScheduleRule.fromJson)
+          : const [],
+      places: json['version'] == 3
+          ? _records(json, 'places').map(SavedPlace.fromJson)
+          : const [],
+      placeSuggestionsEnabled:
+          json['version'] == 3 && json['placeSuggestionsEnabled'] == true,
       goals: _records(json, 'goals').map(IntentGoal.fromJson),
       profiles: _records(json, 'profiles').map(FocusProfile.fromJson),
       sessions: json['version'] == 1

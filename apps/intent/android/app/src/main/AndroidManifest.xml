@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <application
         android:label="Intent"
         android:name="${applicationName}"
@@ -15,7 +17,7 @@
         <service android:name=".FocusRestrictionService" android:exported="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-started focus session: pause selected distracting apps with an on-device overlay until the session or per-app break expires." />
+                android:value="User-armed focus sessions and recurring schedules: apply chosen app restrictions locally with essential exits and independent rule ownership." />
         </service>
         <activity
             android:name=".MainActivity"

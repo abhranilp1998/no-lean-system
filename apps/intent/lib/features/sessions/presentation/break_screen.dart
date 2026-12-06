@@ -33,11 +33,13 @@ class _BreakState extends ConsumerState<BreakScreen> {
           .read(sessionProvider)
           .takeBreak(_package!, _reason.text, minutes: _minutes);
       if (mounted) Navigator.of(context).pop();
-    } catch (_) {
+    } catch (error) {
       if (mounted) {
         setState(() {
           _saving = false;
-          _error = 'Break could not be saved. Refresh your session and retry.';
+          _error = error is StateError
+              ? error.message.toString()
+              : 'Break could not be saved. Refresh your session and retry.';
         });
       }
     }

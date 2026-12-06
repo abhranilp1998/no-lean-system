@@ -1,3 +1,5 @@
+import '../../context/domain/context_rules.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
@@ -31,11 +33,33 @@ class SessionController extends ChangeNotifier {
 
   ClockPoint? get now => device?.clock;
   FocusSession? get active => workspace.workspace.activeSession;
+  LocalMoment get localMoment =>
+      device?.local ??
+      LocalMoment.fromDate(
+        DateTime.fromMillisecondsSinceEpoch(
+          device?.clock.utcMs ?? DateTime.now().millisecondsSinceEpoch,
+        ),
+      );
+  bool get schedulesArmed => workspace.workspace.schedulesArmed;
+  List<RestrictionOwner> get owners => device == null
+      ? []
+      : matchingOwners(
+          schedules: workspace.workspace.schedules,
+          local: localMoment,
+          session: active,
+          clock: device!.clock,
+        );
+  List<ScheduleRule> schedulesFor(String package) => workspace
+      .workspace
+      .schedules
+      .where(
+        (rule) =>
+            rule.occurrence(localMoment) != null &&
+            rule.apps.any((app) => app.packageName == package),
+      )
+      .toList();
   String get protectionLabel {
-    final session = active;
-    if (session == null ||
-        session.state != FocusState.running ||
-        session.apps.isEmpty) {
+    if (owners.isEmpty && !schedulesArmed) {
       return 'Restrictions off';
     }
     if (device?.permissionsReady != true) {
@@ -84,8 +108,9 @@ class SessionController extends ChangeNotifier {
       }
       if (!workspace.demoEnabled &&
           (_sentRevision != workspace.workspace.revision ||
-              (active?.state == FocusState.running &&
-                  active!.apps.isNotEmpty &&
+              ((schedulesArmed ||
+                      (active?.state == FocusState.running &&
+                          active!.apps.isNotEmpty)) &&
                   device?.healthy != true))) {
         await sync();
       }
@@ -114,7 +139,10 @@ class SessionController extends ChangeNotifier {
           session.apps.isNotEmpty;
       try {
         await gateway.apply({
-          'version': 1,
+          'version': 2,
+          'schedules': current.schedules
+              .map((rule) => rule.toPolicy())
+              .toList(),
           'revision': current.revision,
           'enabled': enabled,
           'sessionId': session?.id ?? '',
@@ -292,6 +320,11 @@ class SessionController extends ChangeNotifier {
           !session.apps.any((app) => app.packageName == package) ||
           session.breaks.any((item) => item.activeAt(clock))) {
         throw StateError('A break is unavailable or already active.');
+      }
+      if (schedulesFor(package).isNotEmpty) {
+        throw StateError(
+          'This app is also protected by a schedule. Skip its current occurrence in Context rules first.',
+        );
       }
       final item = AppBreak(
         packageName: package,

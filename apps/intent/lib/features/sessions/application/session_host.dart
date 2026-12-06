@@ -1,3 +1,5 @@
+import '../../context/application/place_controller.dart';
+
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -21,7 +23,10 @@ class _SessionHostState extends ConsumerState<SessionHost>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(ref.read(sessionProvider).refresh());
+      if (mounted) {
+        unawaited(ref.read(sessionProvider).refresh());
+        unawaited(ref.read(placeProvider).refresh());
+      }
     });
     _timer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (_visible) unawaited(ref.read(sessionProvider).refresh());
@@ -31,7 +36,10 @@ class _SessionHostState extends ConsumerState<SessionHost>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _visible = state == AppLifecycleState.resumed;
-    if (_visible) unawaited(ref.read(sessionProvider).refresh());
+    if (_visible) {
+      unawaited(ref.read(sessionProvider).refresh());
+      unawaited(ref.read(placeProvider).refresh());
+    }
   }
 
   @override
