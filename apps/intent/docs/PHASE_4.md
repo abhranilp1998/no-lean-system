@@ -149,3 +149,7 @@ Physical/OEM background and energy reliability, API 24/permission-era checks,
 TalkBack, timezone/travel/date-boundary acceptance, high-volume history, protected
 long-term signing, portable backup/restore and retention controls remain open.
 The [roadmap](ROADMAP.md) separates implemented scope from production readiness.
+
+Subsequent GitHub source publication is tracked in
+[GITHUB_ALIGNMENT.md](GITHUB_ALIGNMENT.md); the delivery observations above
+remain historical.

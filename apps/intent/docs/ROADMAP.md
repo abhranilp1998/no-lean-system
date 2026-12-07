@@ -12,6 +12,7 @@ A Play Store submission is not a prerequisite for this roadmap.
 | Phase 2 focus journey | Implemented on the same rehaul branch; sessions, restrictions, one-app breaks, reflection | See [PHASE_2.md](PHASE_2.md) for measured verification and open device gates. |
 | Phase 3 context rules | Implemented on the same branch: schedules, optional foreground place suggestions, overlap ownership | [Feature notes](FEATURE_PROGRESS.md) and [verification](PHASE_3.md); physical gates remain open. |
 | Phase 4 habits and recap | Implemented: explicit check-ins, prospective habit versions/archive, mixed history and weekly counts | [Phase 4 evidence](PHASE_4.md); physical acceptance remains open. |
+| GitHub source review | Rehaul branch published; [draft PR #46](https://github.com/abhranilp1998/no-lean-system/pull/46) | [Branch alignment](GITHUB_ALIGNMENT.md); main stays unchanged. |
 | GitHub sideload alpha | Local builds; no remote release published by this work | Stable signing, installed-upgrade checks, artifact inventory and truthful release notes. |
 | Production sideload release | Not promoted | Complete reliability, data ownership, accessibility and physical-device matrix below. |
 

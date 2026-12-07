@@ -116,6 +116,7 @@ service is used. Current release-mode signing is still a local debug key.
 
 ## Documentation and evidence
 
+- [GitHub branch and draft review](docs/GITHUB_ALIGNMENT.md)
 - [Product name, purpose and problems](docs/PRODUCT.md)
 - [Architecture and data contract](docs/ARCHITECTURE.md)
 - [Roadmap and production readiness](docs/ROADMAP.md)

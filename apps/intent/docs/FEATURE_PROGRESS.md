@@ -27,3 +27,7 @@ commit as implementation; keep old verification records historical and report
 unknown/unverified behavior explicitly. NO LEAN's code and data stay separate.
 
 Main README files should include current app pictures. See the [picture convention](features/12_README_PICTURES.md) for synthetic-data captions and refresh instructions.
+
+GitHub source publication and draft PR status are recorded in
+[GITHUB_ALIGNMENT.md](GITHUB_ALIGNMENT.md). Historical delivery records retain
+their original distribution boundaries.
