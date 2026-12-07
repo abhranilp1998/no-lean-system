@@ -504,6 +504,7 @@ class NotificationService {
   ]) {
     if (actionId != null && actionId.isNotEmpty) return actionId;
     if (payload == zoneAlertPayload) return 'action_zone_open';
+    if (payload == reflectionPayload) return reflectionOpenAction;
     return notificationId == useCheckId ? useCheckOpenAction : null;
   }
 
@@ -665,6 +666,142 @@ class NotificationService {
       await _cancelScheduled();
     } catch (_) {
       // Notifications are optional on tests and unsupported platforms.
+    }
+  }
+
+  /// Nightly reflection reminder (760) and the user's own alerts (900–983).
+  static const reflectionReminderId = 760;
+  static const customAlertFirstId = 900;
+  static const customAlertLastId = 983;
+  static const reflectionPayload = 'reflection_open';
+  static const reflectionOpenAction = 'action_reflect';
+
+  /// Schedules the nightly reflection reminder and custom alerts. Every
+  /// text goes through [NotificationPrefs.textFor], so "hide sensitive
+  /// content" posts neutral wording. Non-critical: alerts that fall in quiet
+  /// hours are skipped.
+  Future<void> scheduleReflection({
+    required ({int minutes, String title, String body})? nightly,
+    required List<
+      ({int id, int weekday, int minutes, String title, String body})
+    >
+    custom,
+  }) async {
+    try {
+      await cancelReflection();
+      if (nightly == null && custom.isEmpty) return;
+      await _initialize(requestPermission: true);
+      var exactAllowed = await exactAlarmsAllowed();
+      final now = tz.TZDateTime.now(tz.local);
+      tz.TZDateTime next(int minutes, [int? weekday]) {
+        var t = tz.TZDateTime(
+          tz.local,
+          now.year,
+          now.month,
+          now.day,
+          minutes ~/ 60,
+          minutes % 60,
+        );
+        if (weekday != null) {
+          while (t.weekday != weekday) {
+            t = t.add(const Duration(days: 1));
+          }
+          if (!t.isAfter(now)) t = t.add(const Duration(days: 7));
+        } else if (!t.isAfter(now)) {
+          t = t.add(const Duration(days: 1));
+        }
+        return t;
+      }
+
+      Future<void> post(
+        int id,
+        tz.TZDateTime at,
+        String title,
+        String body,
+        DateTimeComponents match,
+      ) async {
+        final minuteOfDay = at.hour * 60 + at.minute;
+        final probe = DateTime(
+          at.year,
+          at.month,
+          at.day,
+          minuteOfDay ~/ 60,
+          minuteOfDay % 60,
+        );
+        if (!prefs.allows(NotificationKind.reflection, probe)) return;
+        final text = prefs.textFor(title, body);
+        final mode = await scheduleWithExactFallback(
+          exactAllowed: exactAllowed,
+          schedule: (mode) => _plugin.zonedSchedule(
+            id,
+            text.title,
+            text.body,
+            at,
+            NotificationDetails(
+              android: AndroidNotificationDetails(
+                'reflection_v1',
+                'NO LEAN reflection and your alerts',
+                channelDescription:
+                    'Nightly reflection and reminders you wrote yourself',
+                importance: Importance.high,
+                priority: Priority.high,
+                visibility: lockScreenVisibility,
+                category: AndroidNotificationCategory.reminder,
+                ticker: neutralNotificationText.title,
+                styleInformation: BigTextStyleInformation(
+                  text.body,
+                  contentTitle: text.title,
+                ),
+                actions: [
+                  AndroidNotificationAction(
+                    reflectionOpenAction,
+                    prefs.label('ANSWER NOW', 'OPEN'),
+                    showsUserInterface: true,
+                    cancelNotification: true,
+                  ),
+                ],
+              ),
+            ),
+            androidScheduleMode: mode,
+            matchDateTimeComponents: match,
+            payload: reflectionPayload,
+          ),
+        );
+        exactAllowed = mode == AndroidScheduleMode.exactAllowWhileIdle;
+      }
+
+      if (nightly != null) {
+        await post(
+          reflectionReminderId,
+          next(nightly.minutes),
+          nightly.title,
+          nightly.body,
+          DateTimeComponents.time,
+        );
+      }
+      for (final c in custom) {
+        if (c.id < customAlertFirstId || c.id > customAlertLastId) continue;
+        await post(
+          c.id,
+          next(c.minutes, c.weekday),
+          c.title,
+          c.body,
+          DateTimeComponents.dayOfWeekAndTime,
+        );
+      }
+    } catch (_) {
+      // Notifications never block local history.
+    }
+  }
+
+  Future<void> cancelReflection() async {
+    try {
+      await _plugin.cancel(reflectionReminderId);
+      for (var id = customAlertFirstId; id <= customAlertLastId; id++) {
+        await _plugin.cancel(id);
+      }
+    } catch (_) {
+      // Optional on tests and unsupported platforms.
     }
   }
 

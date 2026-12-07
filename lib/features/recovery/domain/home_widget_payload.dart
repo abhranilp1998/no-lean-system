@@ -13,6 +13,7 @@ Map<String, Object> homeWidgetPayload({
   required bool privacy,
   int? riskStartMinutes,
   int? riskEndMinutes,
+  String ownWords = '',
 }) {
   if (privacy) {
     return const <String, Object>{
@@ -22,6 +23,7 @@ Map<String, Object> homeWidgetPayload({
       'streak': '',
       'isRiskWindow': false,
       'hasPledgedToday': false,
+      'ownWords': '',
     };
   }
   return <String, Object>{
@@ -34,5 +36,7 @@ Map<String, Object> homeWidgetPayload({
     // The night-timeline widget redraws hourly from these without the app.
     'riskStartMinutes': ?riskStartMinutes,
     'riskEndMinutes': ?riskEndMinutes,
+    // His own sharpest line (empty clears it). Never sent in privacy mode.
+    'ownWords': ownWords,
   };
 }

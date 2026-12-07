@@ -36,7 +36,12 @@ class BackupPreview {
     this.companion,
     this.hiddenDuplicates = const [],
     this.feedbackNotes,
+    this.reflection,
   });
+
+  /// Brutal self-reflection data (backup format 13+), as stored: plain, or
+  /// sealed while the exporting phone had a PIN. Merged on import.
+  final Map<String, dynamic>? reflection;
 
   /// (C) Double-tap copies hidden (not deleted) by the v12 fixes.
   final List<RecoveryEvent> hiddenDuplicates;
@@ -104,7 +109,10 @@ class BackupService {
   /// message history, slip notes); older formats import without it.
   /// v12: (C) data fixes — dose amount/unit consistency, lean brands,
   /// double-tap dedupe. Older backups are fixed on read.
-  static const int currentBackupVersion = 12;
+  /// Format 13 adds `reflection` (nightly reflections, autopsies, promises,
+  /// friend notes and fix-your-life data; sealed with the PIN when one was
+  /// set). Formats 1–12 import with none and lose nothing.
+  static const int currentBackupVersion = 13;
   static const int maxBackupBytes = 5 * 1024 * 1024;
   static const int maxEventCount = 50000;
 
@@ -118,6 +126,7 @@ class BackupService {
     CompanionState? companion,
     List<RecoveryEvent> hiddenDuplicates = const [],
     Object? feedbackNotes,
+    Map<String, dynamic>? reflection,
   }) {
     return exportJson(
       jsonEncode(
@@ -130,6 +139,7 @@ class BackupService {
           companion: companion,
           hiddenDuplicates: hiddenDuplicates,
           feedbackNotes: feedbackNotes,
+          reflection: reflection,
         ),
       ),
     );
@@ -145,6 +155,7 @@ class BackupService {
     CompanionState? companion,
     List<RecoveryEvent> hiddenDuplicates = const [],
     Object? feedbackNotes,
+    Map<String, dynamic>? reflection,
   }) {
     return {
       'version': currentBackupVersion,
@@ -159,6 +170,7 @@ class BackupService {
       if (hiddenDuplicates.isNotEmpty)
         'hiddenDuplicates': hiddenDuplicates.map((e) => e.toJson()).toList(),
       'feedbackNotes': ?feedbackNotes,
+      'reflection': ?reflection,
     };
   }
 
@@ -461,6 +473,7 @@ class BackupService {
           if (map['futureLetters'] != null)
             'futureLetters': map['futureLetters'],
           if (map['companion'] != null) 'companion': map['companion'],
+          if (map['reflection'] is Map) 'reflection': map['reflection'],
           if (map['hiddenDuplicates'] != null)
             'hiddenDuplicates': map['hiddenDuplicates'],
         };
@@ -556,6 +569,9 @@ class BackupService {
             : null,
         hiddenDuplicates: hidden,
         feedbackNotes: map['feedbackNotes'],
+        reflection: map['reflection'] is Map
+            ? Map<String, dynamic>.from(map['reflection'] as Map)
+            : null,
       );
     } on FormatException {
       rethrow;

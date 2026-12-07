@@ -155,6 +155,7 @@ open class NoLeanWidgetProvider(
         if (size.hasDetails) {
             views.setViewVisibility(R.id.widget_streak, View.GONE)
             views.setViewVisibility(R.id.widget_pledge, View.GONE)
+            views.setViewVisibility(R.id.widget_own_words, View.GONE)
         }
         label(context, views, R.id.widget_action_sos, R.string.widget_action_sos_private)
         if (size.hasCraving) label(context, views, R.id.widget_action_craving, R.string.widget_action_craving_private)
@@ -228,6 +229,10 @@ open class NoLeanWidgetProvider(
             }
         }
         if (size.hasDetails) {
+            // His own sharpest line from a reflection (never stored in privacy mode).
+            val ownWords = prefs.getString(KEY_OWN_WORDS, "").orEmpty()
+            views.setViewVisibility(R.id.widget_own_words, if (ownWords.isBlank()) View.GONE else View.VISIBLE)
+            views.setTextViewText(R.id.widget_own_words, ownWords)
             views.setTextViewText(
                 R.id.widget_pledge,
                 context.getString(
@@ -391,6 +396,7 @@ open class NoLeanWidgetProvider(
         const val KEY_LAST_DOSE_EPOCH_MILLIS = "last_dose_epoch_millis"
         const val KEY_IS_RISK_WINDOW = "is_risk_window"
         const val KEY_HAS_PLEDGED_TODAY = "has_pledged_today"
+        const val KEY_OWN_WORDS = "own_words"
         const val KEY_PRIVACY = "privacy"
 
         private const val ACTION_REFRESH_BOUNDARY =

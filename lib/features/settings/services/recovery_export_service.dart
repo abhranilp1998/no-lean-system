@@ -19,6 +19,7 @@ Future<void> exportRecoveryData(
   BackupService? service,
 }) async {
   try {
+    await recovery.refreshReflectionSeal();
     final saved = await (service ?? BackupService()).exportBackup(
       recovery.events,
       preferences: recovery.portablePreferences,
@@ -28,6 +29,7 @@ Future<void> exportRecoveryData(
       companion: recovery.companion,
       hiddenDuplicates: recovery.hiddenDuplicates,
       feedbackNotes: await exportFeedbackNotes(),
+      reflection: recovery.reflection.persisted,
     );
     if (saved && context.mounted) {
       AppNotice.show(
@@ -105,6 +107,7 @@ Future<void> importRecoveryData(BuildContext context, WidgetRef ref) async {
         importedZones: preview.zones,
         importedLetters: preview.letters,
         importedCompanion: preview.companion,
+        importedReflection: preview.reflection,
         importedHidden: preview.hiddenDuplicates,
         preferences: preview.preferences,
         restorePreferences: choice.restorePreferences,
@@ -121,6 +124,7 @@ Future<void> importRecoveryData(BuildContext context, WidgetRef ref) async {
           importedZones: preview.zones,
           importedLetters: preview.letters,
           importedCompanion: preview.companion,
+          importedReflection: preview.reflection,
           importedHidden: preview.hiddenDuplicates,
           preferences: preview.preferences,
           restorePreferences: choice.restorePreferences,

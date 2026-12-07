@@ -27,6 +27,8 @@ import '../../zones/presentation/zones_screen.dart';
 import '../../timeline/presentation/timeline_screen.dart';
 import '../../timeline/domain/history_projection.dart';
 import '../../recovery/domain/dose_units.dart';
+import '../../reflection/presentation/reflection_common.dart';
+import '../../reflection/presentation/reflection_hub_screen.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -73,6 +75,19 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: '${recovery.reminderMessages.length} blunt reminders',
               color: cyan,
               onTap: () => showReminderDialog(context, ref),
+            ),
+            SettingAction(
+              icon: Icons.psychology_alt_outlined,
+              title: 'Self-reflection',
+              subtitle:
+                  'Tone, nightly reminder, own words, notes from your friend',
+              color: cyan,
+              onTap: () async {
+                if (await authorizeReflectionAccess(context, ref) &&
+                    context.mounted) {
+                  await ReflectionSettingsScreen.open(context);
+                }
+              },
             ),
             SettingAction(
               icon: Icons.payments_outlined,
