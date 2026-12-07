@@ -1,0 +1,22 @@
+name: intent
+description: An offline-first context-aware focus and habit companion.
+publish_to: none
+version: 0.4.0-dev.1+4
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_riverpod: ^2.6.1
+  path_provider: ^2.1.5
+  uuid: ^4.6.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
