@@ -178,7 +178,7 @@ void main() {
       controller.events,
       preferences: controller.portablePreferences,
     );
-    expect(payload['version'], 15);
+    expect(payload['version'], 16);
     expect(payload['preferences']['paydayDay'], 15);
     expect(payload['preferences']['customHighRiskDates'], isNotEmpty);
     final preview = BackupService().validateBackupJson(jsonEncode(payload));

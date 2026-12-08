@@ -115,7 +115,7 @@ void main() {
   test('a newer backup than this build is refused, not half-read', () {
     expect(
       () => BackupService().validateBackupJson(
-        jsonEncode({'version': 16, 'events': <Object>[], 'preferences': {}}),
+        jsonEncode({'version': 17, 'events': <Object>[], 'preferences': {}}),
       ),
       throwsFormatException,
     );

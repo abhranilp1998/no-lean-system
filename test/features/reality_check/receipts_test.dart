@@ -542,7 +542,7 @@ void main() {
           preferences: const {},
           realityCheck: const RealityCheckState(receipts: false),
         );
-        expect(payload['version'], 15);
+        expect(payload['version'], 16);
         final preview = service.validateBackupJson(jsonEncode(payload));
         expect(preview.realityCheck!.receipts, isFalse);
         final older = service.validateBackupJson(

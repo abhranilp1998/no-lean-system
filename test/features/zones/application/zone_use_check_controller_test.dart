@@ -390,7 +390,7 @@ void main() {
         RecoveryEvent.fromJson(pledge),
         RecoveryEvent.fromJson(resisted),
       ], preferences: c.portablePreferences);
-      expect(payload['version'], 15);
+      expect(payload['version'], 16);
       final preview = service.validateBackupJson(jsonEncode(payload));
       await c.mergeImportedEvents(preview.events);
       expect(c.zonesResisted, 1);

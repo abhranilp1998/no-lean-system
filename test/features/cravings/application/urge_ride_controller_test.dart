@@ -140,7 +140,7 @@ void main() {
           c.events,
           preferences: c.portablePreferences,
         );
-        expect(payload['version'], 15);
+        expect(payload['version'], 16);
         final preview = service.validateBackupJson(jsonEncode(payload));
         await setUpController();
         await c.mergeImportedEvents(preview.events);

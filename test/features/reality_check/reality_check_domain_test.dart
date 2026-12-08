@@ -323,7 +323,7 @@ void main() {
         preferences: const {},
         realityCheck: rc,
       );
-      expect(payload['version'], 15);
+      expect(payload['version'], 16);
       final preview = service.validateBackupJson(jsonEncode(payload));
       expect(preview.realityCheck!.weights.single.id, 'w1');
       final old = service.validateBackupJson(

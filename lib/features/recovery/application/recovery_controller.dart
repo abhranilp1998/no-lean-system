@@ -64,6 +64,7 @@ import '../../dates/domain/high_risk_dates.dart'
     as high_risk_dates
     show upcomingHighRiskDates;
 import '../../zones/services/zone_entry_inbox.dart';
+import '../../taper/domain/taper_plan.dart';
 import '../../reality_check/domain/actionable_notices.dart';
 import '../../reality_check/domain/reality_check_state.dart';
 import '../../reality_check/domain/reality_facts.dart';
@@ -92,7 +93,6 @@ String relapseAuthReason(List<RelapseLogEntry>? entries) {
 
 /// Longest "medicines for my doctor" note kept in state and backups.
 const maxReportMedicinesLength = 600;
-import '../../taper/domain/taper_plan.dart';
 
 const defaultReasons = <String>[
   'I am done financing a habit that steals my evenings.',
@@ -611,6 +611,7 @@ class RecoveryController extends ChangeNotifier {
 
   /// Self-taper plans and check-ins (state v18).
   TaperState taper = const TaperState();
+
   /// Reality-check facts: prefs, rotation, optional weights (state v18).
   RealityCheckState realityCheck = const RealityCheckState();
 
