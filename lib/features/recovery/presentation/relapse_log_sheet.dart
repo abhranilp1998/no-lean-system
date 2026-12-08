@@ -819,7 +819,7 @@ class _RelapseLogSheetState extends ConsumerState<RelapseLogSheet> {
                               ? 'Correct this one entry. Other days saved alongside it stay as they are.'
                               : days != null
                               ? 'Describe these days once. Every dose is saved as its own entry, so you can fix any single one later from History.'
-                              : 'Record what happened without hiding it. This resets clean time; it does not erase the work already done.',
+                              : 'Record what happened and when. Only a lean entry resets the lean timer.',
                           style: const TextStyle(height: 1.45),
                         ),
                         const SizedBox(height: 6),
