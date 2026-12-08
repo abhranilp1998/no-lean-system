@@ -16,6 +16,7 @@ import 'package:no_lean/features/reflection/presentation/hobby_picker_screen.dar
 import 'package:no_lean/features/reflection/presentation/nightly_reflection_screen.dart';
 import 'package:no_lean/features/reflection/presentation/receipts_screen.dart';
 import 'package:no_lean/features/reflection/presentation/reflection_calendar_screen.dart';
+import 'package:no_lean/features/reflection/presentation/reflection_dashboard_card.dart';
 import 'package:no_lean/features/reflection/presentation/reflection_hub_screen.dart';
 import 'package:no_lean/features/reflection/presentation/work_alerts_milestones.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -296,5 +297,25 @@ void main() {
     );
     expect(find.text('AUTOPSY OWED'), findsOneWidget);
     await capture(tester, '02_hub');
+  });
+
+  testWidgets('dashboard tile names what is owed without opening content', (
+    tester,
+  ) async {
+    await pumpScreen(
+      tester,
+      const Scaffold(
+        body: SafeArea(
+          child: Padding(
+            padding: EdgeInsets.all(16),
+            child: Column(children: [ReflectionDashboardTile()]),
+          ),
+        ),
+      ),
+      height: 240,
+    );
+    expect(find.byKey(const ValueKey('dashboard-reflection')), findsOneWidget);
+    expect(find.textContaining('REFLECT'), findsOneWidget);
+    await capture(tester, '00_dashboard_reflection_tile');
   });
 }
