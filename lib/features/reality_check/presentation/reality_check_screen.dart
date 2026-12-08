@@ -58,6 +58,7 @@ class RealityCheckScreen extends ConsumerWidget {
         key: const ValueKey('reality-screen'),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
+          const WeekOneReceiptCard(),
           GlassCard(
             key: const ValueKey('reality-numbers'),
             accent: red,

@@ -1,5 +1,6 @@
 import '../domain/if_then_plan.dart';
 import '../domain/trigger_tags.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -52,7 +53,9 @@ import '../../widgets/services/fullscreen_widget_sync.dart';
 import '../../zones/domain/danger_zone.dart';
 import '../../zones/domain/zone_entry.dart';
 import '../../zones/domain/zone_use_check.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../zones/services/geofence_gateway.dart';
 import '../../dates/domain/bundled_dates.dart';
 import '../../dates/domain/high_risk_dates.dart'
@@ -61,6 +64,7 @@ import '../../dates/domain/high_risk_dates.dart'
     as high_risk_dates
     show upcomingHighRiskDates;
 import '../../zones/services/zone_entry_inbox.dart';
+import '../../reality_check/domain/actionable_notices.dart';
 import '../../reality_check/domain/reality_check_state.dart';
 import '../../reality_check/domain/reality_facts.dart';
 import '../../reality_check/domain/reality_notifications.dart';
@@ -154,9 +158,8 @@ class RecoveryController extends ChangeNotifier {
     FutureNoteService? futureNotes,
     ReflectionVault? reflectionVault,
     Future<void> Function(List<RealityNotice> notices)? scheduleRealityNotices,
-  }) : _scheduleRealityNotices =
-           scheduleRealityNotices ??
-           NotificationService.instance.scheduleRealityNotices,
+  }) : _observeRealityNotices = scheduleRealityNotices,
+       _legacyCravingSchedulerInjected = scheduleCravingCheck != null,
        reflection = ReflectionKeeper(
          // The app passes the secure-storage vault (recovery_provider); a
          // bare controller (tests, tools) keeps its key in memory only.
@@ -230,8 +233,13 @@ class RecoveryController extends ChangeNotifier {
   /// v18 adds `realityCheck` (reality-check prefs, fact rotation and the
   /// optional weight log). v2–v17 states load with defaults and lose nothing.
 
-  final Future<void> Function(List<RealityNotice> notices)
-  _scheduleRealityNotices;
+  final Future<void> Function(List<RealityNotice> notices)?
+  _observeRealityNotices;
+  final bool _legacyCravingSchedulerInjected;
+
+  bool get _useNativeCravingNotice =>
+      !_legacyCravingSchedulerInjected &&
+      NotificationService.supportsAdaptiveNotices;
 
   /// v19 adds `reflection` (nightly reflections, autopsies, promises, friend
   /// notes, fix-your-life data; sealed while a PIN is set). v2–v18 states
@@ -1285,7 +1293,9 @@ class RecoveryController extends ChangeNotifier {
             jsonEncode(before['quietHours']) != jsonEncode(next['quietHours']);
         if (riskOrPeakChanged ||
             quietHoursChanged ||
-            ((realityCheck.notify || realityCheck.ambush) &&
+            ((_useNativeCravingNotice ||
+                    realityCheck.notify ||
+                    realityCheck.ambush) &&
                 jsonEncode(before['events']) != jsonEncode(next['events']))) {
           unawaited(_syncRealityNotices());
         }
@@ -2002,7 +2012,11 @@ class RecoveryController extends ChangeNotifier {
     final due = event.timestamp.add(cravingCheckDelay);
     if (due.isAfter(_now())) {
       try {
-        await _scheduleCravingCheck(due);
+        if (_useNativeCravingNotice && entry.intensity >= 8) {
+          await _cancelCravingCheck();
+        } else {
+          await _scheduleCravingCheck(due);
+        }
       } catch (_) {
         /* Notifications never block local history. */
       }
@@ -2021,17 +2035,29 @@ class RecoveryController extends ChangeNotifier {
   /// nagged about.
   RecoveryEvent? get pendingCravingCheck {
     final now = _now();
-    final checked = {
-      for (final e in events)
-        if (e.type == RecoveryEventType.cravingCheck) e.metadata['cravingId'],
-    };
     final latest = events
-        .where((e) => e.type == RecoveryEventType.craving)
+        .where(
+          (e) =>
+              e.type == RecoveryEventType.craving && !e.timestamp.isAfter(now),
+        )
         .lastOrNull;
-    if (latest == null || checked.contains(latest.id)) return null;
+    if (latest == null ||
+        events.any(
+          (e) =>
+              e.type == RecoveryEventType.cravingCheck &&
+              e.metadata['cravingId'] == latest.id,
+        )) {
+      return null;
+    }
     final age = now.difference(latest.timestamp);
     if (age < cravingCheckDelay || age > cravingCheckExpiry) return null;
     return latest;
+  }
+
+  RecoveryEvent? adaptiveRecheckFor(String id) {
+    final plan = planStrongCravingNotice(events, _now(), notificationPrefs);
+    if (plan?.event.id != id || _now().isBefore(plan!.opens)) return null;
+    return plan.event;
   }
 
   /// Records how a craving feels on recheck (0 = gone). The outcome is
@@ -2581,7 +2607,7 @@ class RecoveryController extends ChangeNotifier {
         );
         NotificationService.instance.prefs = notificationPrefs;
         unawaited(NotificationService.instance.applyPrivacy());
-      });
+      }).then((_) => _syncRealityNotices());
 
   /// Network privacy choice; never needs authentication.
   Future<void> setStreetTiles(bool enabled) => _transaction(() async {
@@ -3168,24 +3194,47 @@ class RecoveryController extends ChangeNotifier {
           for (final entry in reflection.content.entries)
             if (entry.kind == ReflectionKind.nightly) entry.createdAt,
         ];
-        await NotificationService.instance.scheduleEveningCheckIn(
+        final evenings = realityCheck.ambush && realityCheck.receipts
+            ? planAmbushDays(
+                events: events,
+                nightlyCheckIns: checkIns,
+                now: now,
+                muted: notificationPrefs.inQuietHours,
+                configuredStartMinute: riskWindow.startMinutes,
+                includeAnswered: true,
+              )
+            : const <AmbushDay>[];
+        final urge = _useNativeCravingNotice
+            ? planStrongCravingNotice(events, now, notificationPrefs)
+            : null;
+        final daily = withoutOverlappingReceipts(
+          realityNoticePlan,
+          evenings,
+          urge,
+        );
+        await NotificationService.instance.scheduleAdaptiveNotices(
           now: now,
-          days: realityCheck.ambush && realityCheck.receipts
-              ? planAmbushDays(
-                  events: events,
-                  nightlyCheckIns: checkIns,
-                  now: now,
-                  muted: notificationPrefs.inQuietHours,
-                  configuredStartMinute: riskWindow.startMinutes,
-                )
-              : const [],
+          evenings: evenings,
+          daily: daily,
+          urge: urge,
           preferences: notificationPrefs,
         );
-        await _scheduleRealityNotices(realityNoticePlan);
+        await _observeRealityNotices?.call(daily);
       } catch (_) {
         /* Notifications never block local history. */
       }
     });
+  }
+
+  String get adaptiveCheckInCoaching {
+    final now = _now().toLocal();
+    final hours = realityCheck.receipts
+        ? DangerHours.fromUses(
+            events.where(isLeanUse).map((e) => e.timestamp).toList(),
+            now,
+          )
+        : null;
+    return checkInCoaching(hours, whatWorked);
   }
 
   String? get weekOneReceipt =>

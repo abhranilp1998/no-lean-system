@@ -15,6 +15,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../../core/theme/app_theme.dart';
+import '../../reality_check/domain/actionable_notices.dart';
 import '../../reality_check/domain/reality_notifications.dart';
 import '../../reality_check/domain/recovery_receipts.dart';
 import '../../../core/utils/formatters.dart' as app_time;
@@ -402,39 +403,82 @@ class NotificationService {
     }
   }
 
-  Future<void> scheduleEveningCheckIn({
+  static bool get supportsAdaptiveNotices =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  bool _legacyRealityNoticesCleared = false;
+
+  Future<void> scheduleAdaptiveNotices({
     required DateTime now,
-    required List<AmbushDay> days,
+    required List<AmbushDay> evenings,
+    required List<RealityNotice> daily,
+    required StrongCravingNotice? urge,
     required NotificationPrefs preferences,
   }) async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    if (!supportsAdaptiveNotices) return;
     try {
-      if (days.isNotEmpty) await _initialize(requestPermission: true);
+      // Cancel the scheduled receivers left by previous APKs before publishing
+      // the new policy, including when all choices are currently off.
+      if (!_legacyRealityNoticesCleared) {
+        for (var id = realityNoticeFirstId; id <= realityNoticeLastId; id++) {
+          await _plugin.cancel(id);
+        }
+        _legacyRealityNoticesCleared = true;
+      }
+      if (evenings.isNotEmpty || daily.isNotEmpty || urge != null) {
+        await _initialize(requestPermission: true);
+      }
       final last = DateTime(
         now.year,
         now.month,
         now.day + receiptLookbackDays + 7,
       );
+      final private = preferences.hideSensitive;
       final plan = jsonEncode({
+        'version': 2,
         'lastDate': app_time.dateKey(last),
-        'private': preferences.hideSensitive,
-        'title': preferences.textFor('Evening check-in', '').title,
+        'private': private,
+        if (preferences.quietHoursEnabled)
+          'quiet': preferences.quietHours.toJson(),
         'days': [
-          for (final day in days)
+          for (final day in evenings)
+            if (!day.answered)
+              {
+                'date': day.date,
+                'start': day.startMinute,
+                'end': day.endMinute,
+                'since': day.checkInSince,
+                'body': private
+                    ? 'Tap to answer before the window closes.'
+                    : day.body,
+              },
+        ],
+        'daily': [
+          for (final notice in daily)
             {
-              'date': day.date,
-              'start': day.startMinute,
-              'end': day.endMinute,
-              'since': day.checkInSince,
-              'body': preferences.textFor('', day.body).body,
+              'date': localNoticeDate(notice.at),
+              'start': notice.at.hour * 60 + notice.at.minute,
+              'body': private
+                  ? 'Your scheduled prompt is ready. Open it now.'
+                  : notice.body,
             },
         ],
+        if (urge != null)
+          'urge': {
+            'key': urge.event.id,
+            'start': urge.opens.millisecondsSinceEpoch,
+            'end': urge.expires.millisecondsSinceEpoch,
+            'since': urge.event.timestamp.millisecondsSinceEpoch,
+            'body': private
+                ? 'Your follow-up is due. Tap to answer now.'
+                : urge.body,
+          },
       });
       await const MethodChannel(
         'no_lean/evening_check_in',
       ).invokeMethod<void>('replace', plan);
     } catch (_) {
-      // Unsupported platforms and notification permission must not block logs.
+      // Notifications are optional and must not block saving recovery logs.
     }
   }
 
@@ -637,63 +681,6 @@ class NotificationService {
   Future<void> cancelCravingCheck() async {
     try {
       await _plugin.cancel(cravingCheckId);
-    } catch (_) {
-      // Optional on tests and unsupported platforms.
-    }
-  }
-
-  /// Reality-check facts (ids 840–846), one a day in the risk window.
-  /// Non-critical: the caller skips quiet hours. With "hide sensitive
-  /// content" on, the posted text is the neutral reminder.
-  Future<void> scheduleRealityNotices(List<RealityNotice> notices) async {
-    try {
-      await cancelRealityNotices();
-      if (notices.isEmpty) return;
-      await _initialize(requestPermission: true);
-      var exactAllowed = await exactAlarmsAllowed();
-      for (final notice in notices) {
-        final text = prefs.textFor(realityNoticeTitle, notice.body);
-        final mode = await scheduleWithExactFallback(
-          exactAllowed: exactAllowed,
-          schedule: (mode) => _plugin.zonedSchedule(
-            notice.id,
-            text.title,
-            text.body,
-            tz.TZDateTime.from(notice.at, tz.local),
-            NotificationDetails(
-              android: AndroidNotificationDetails(
-                'reality_check_v1',
-                prefs.hideSensitive ? 'Reminders' : 'Reality check',
-                channelDescription:
-                    'One sourced fact a day during your risk window',
-                importance: Importance.defaultImportance,
-                priority: Priority.defaultPriority,
-                visibility: prefs.hideSensitive
-                    ? NotificationVisibility.public
-                    : lockScreenVisibility,
-                category: AndroidNotificationCategory.reminder,
-                ticker: neutralNotificationText.title,
-                styleInformation: BigTextStyleInformation(
-                  text.body,
-                  contentTitle: text.title,
-                ),
-              ),
-            ),
-            androidScheduleMode: mode,
-          ),
-        );
-        exactAllowed = mode == AndroidScheduleMode.exactAllowWhileIdle;
-      }
-    } catch (_) {
-      // Notifications never block local history.
-    }
-  }
-
-  Future<void> cancelRealityNotices() async {
-    try {
-      for (var id = realityNoticeFirstId; id <= realityNoticeLastId; id++) {
-        await _plugin.cancel(id);
-      }
     } catch (_) {
       // Optional on tests and unsupported platforms.
     }
@@ -1010,7 +997,12 @@ class NotificationService {
           minuteOfDay % 60,
         );
         if (!prefs.allows(NotificationKind.reflection, probe)) return;
-        final text = prefs.textFor(title, body);
+        final text = prefs.hideSensitive
+            ? const NotificationText(
+                title: 'Review due now',
+                body: 'Tap to answer your scheduled prompt.',
+              )
+            : NotificationText(title: title, body: body);
         final mode = await scheduleWithExactFallback(
           exactAllowed: exactAllowed,
           schedule: (mode) => _plugin.zonedSchedule(
@@ -1036,7 +1028,7 @@ class NotificationService {
                 actions: [
                   AndroidNotificationAction(
                     reflectionOpenAction,
-                    prefs.label('ANSWER NOW', 'OPEN'),
+                    prefs.label('ANSWER NOW', 'ANSWER'),
                     showsUserInterface: true,
                     cancelNotification: true,
                   ),

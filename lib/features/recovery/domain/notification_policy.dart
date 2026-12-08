@@ -65,7 +65,7 @@ class NotificationText {
 /// names the substance, recovery, cravings, SOS or places.
 const neutralNotificationText = NotificationText(
   title: 'Reminder',
-  body: 'Open the app when you have a moment.',
+  body: 'Open the app to see what’s due.',
 );
 
 /// User notification preferences.

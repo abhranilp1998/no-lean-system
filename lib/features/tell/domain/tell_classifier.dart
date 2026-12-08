@@ -1,10 +1,13 @@
 /// P1 "Tell me anything": a tiny on-device classifier. No network, no model;
 /// keyword rules over normalised text, so it is predictable and testable.
-enum TellKind { relapse, aboutToUse, feedback, other }
+enum TellKind { urgent, relapse, aboutToUse, condition, feedback, other }
+
+enum TellCondition { tired, hungry, tense, isolated }
 
 class TellResult {
-  const TellResult(this.kind, {this.hoursAgo});
+  const TellResult(this.kind, {this.hoursAgo, this.conditions = const []});
   final TellKind kind;
+  final List<TellCondition> conditions;
 
   /// "2 hours ago", "an hour back" → prefill for the past-relapse logger.
   final int? hoursAgo;
@@ -26,11 +29,40 @@ final _relapse = RegExp(
 );
 
 final _about = RegExp(
-  r'\b(about to|going to|gonna|wanna|want to|want some|need some|craving|crave|urge|tempted|thinking (of|about) (buying|using|getting)|on my way to (buy|get)|might (use|buy|relapse)|cant stop thinking)\b',
+  r'\b((craving|cravings|crave|urge|urges|tempted)(?! (food|dinner|water|sleep|coffee|a meal)\b)|'
+  r'about to(?: buy| use| relapse)?$|'
+  r'(about to|going to|gonna|wanna|want to|tempted to|might) (use|relapse|buy|go get some)(?: (again|tonight|right now|now))?(?:$| (lean|codeine|syrup)\b)|'
+  r'(want|need) (some (lean|codeine|syrup)|lean|codeine|syrup)\b|'
+  r'(thinking (of|about) (buying|using)|on my way to buy)(?:$| (lean|codeine|syrup)\b))',
 );
 
 final _feedback = RegExp(
-  r'\b(app|bug|crash|crashes|feature|button|screen|notification|notifications|widget|setting|settings|should|please add|would be nice|can you add|feedback|suggestion|ui|ux|broken|doesnt work|not working|annoying|fix)\b',
+  r'\b(app|widget|notification|notifications|button|screen|settings|feedback|bug|crash|crashes|feature|ui|ux|please add|can you add)\b',
+);
+
+final _urgent = RegExp(
+  r'\b(cant breathe|cannot breathe|stopped breathing|breathing slowly|'
+  r'slow or shallow breathing|cant wake (up|him|her|them)|wont wake up|'
+  r'want to (die|kill myself)|going to (kill|hurt) myself)\b',
+);
+
+final _conditions = <TellCondition, RegExp>{
+  TellCondition.tired: RegExp(
+    r'\b((didnt|cant|cannot|couldnt|barely) sleep|barely slept|no sleep|exhausted|'
+    r'slept (one|two|three|four|five|[1-5]) (hour|hours|hr|hrs|h)|tired)\b',
+  ),
+  TellCondition.hungry: RegExp(
+    r'\b(hungry|skipped (a meal|breakfast|lunch|dinner)|havent eaten|didnt eat|nothing to eat)\b',
+  ),
+  TellCondition.tense: RegExp(
+    r'\b(stressed|anxious|overwhelmed|panicking|angry|shaking)\b',
+  ),
+  TellCondition.isolated: RegExp(
+    r'\b(lonely|isolated|home alone|all alone|no one to call)\b',
+  ),
+};
+final _conditionNegation = RegExp(
+  r'\b(not|never|no longer|used to be|wasnt|arent) (?:feeling |really |very )?$',
 );
 
 final _hoursAgo = RegExp(
@@ -73,8 +105,25 @@ TellResult classifyTell(String raw) {
   bool any(RegExp r) =>
       clauses.any((c) => !_negation.hasMatch(c) && r.hasMatch(c));
   // Safety first: a used/using signal outranks feedback in the same text.
+  if (any(_urgent)) return const TellResult(TellKind.urgent);
   if (any(_relapse)) return TellResult(TellKind.relapse, hoursAgo: hours);
   if (any(_about)) return const TellResult(TellKind.aboutToUse);
+  final conditions = [
+    for (final item in _conditions.entries)
+      if (clauses.any(
+        (clause) => item.value
+            .allMatches(clause)
+            .any(
+              (match) => !_conditionNegation.hasMatch(
+                clause.substring(0, match.start),
+              ),
+            ),
+      ))
+        item.key,
+  ];
+  if (conditions.isNotEmpty) {
+    return TellResult(TellKind.condition, conditions: conditions);
+  }
   if (_feedback.hasMatch(t)) return const TellResult(TellKind.feedback);
   return const TellResult(TellKind.other);
 }

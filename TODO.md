@@ -6,6 +6,33 @@ Updated 27 October 2026. This is the execution queue for the
 [acceptance matrix](docs/DELIVERY_VERIFICATION_MATRIX.md).
 Feature IDs remain F01–F60; work packages below can contain overlapping fixes.
 
+## December 2026 recovery follow-up
+
+- [x] **Actionable, adaptive notifications** in Android build 26800.
+  The update builds on `coral/reality-check-offline-recovery` with state 20 and backup 15.
+  Tell also uses the same on-device history to give immediate feedback from a free-text check-in.
+
+  1. Use the existing on-device receipts and check-in history to choose one
+     reason to interrupt. Prioritize a strong urge that is still unresolved,
+     an unanswered check-in in a well-supported danger window, or the
+     week-one pattern. A quiet evening means the log is unanswered.
+  2. Give each notification one short action and a destination. In normal mode,
+     use a verified count or time and a firmer line when the pattern repeats.
+     Example: “4 of your last 5 slips landed after 19:00. Check in before 19:00.”
+     For a missed check-in: “The window is already open. Put an answer on the
+     record.” In private mode, use neutral urgency such as “Check-in due now”
+     with an “Answer” action. Keep substance names, notes and locations out of
+     notification surfaces. Apply firm wording before a use and factual
+     support with SOS after a use.
+  3. Route taps to the matching check-in, recheck or in-app support screen
+     through the existing lock. Suppress duplicate daily and adaptive alerts
+     for the same reason, cancel when answered, and expire stale alerts.
+     Keep quiet hours, current opt-ins and the existing offline data formats.
+  4. Verify normal and private delivery, tap routing, sparse data, a missed
+     check-in, a late alarm, a post-use prompt and a privacy toggle with
+     pending alerts. Use synthetic data on the emulator and capture each
+     visible state. Run Flutter analysis and all tests.
+
 ## Current work and branch policy
 
 - Current branch: `9112-deviant/p0-app-lock-activation`.

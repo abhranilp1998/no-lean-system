@@ -526,7 +526,7 @@ class SettingsScreen extends ConsumerWidget {
               key: const ValueKey('settings-hide-sensitive'),
               title: 'Private notifications',
               subtitle: recovery.notificationPrefs.hideSensitive
-                  ? 'Every alert says "Reminder" // lock screen too // no recovery wording'
+                  ? 'Time-sensitive prompts say what to do without showing your recovery details'
                   : 'Notifications show full text // lock screen still redacts if the phone hides them',
               value: recovery.notificationPrefs.hideSensitive,
               color: cyan,

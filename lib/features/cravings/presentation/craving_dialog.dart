@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../../../core/layout/tab_layout.dart';
 import 'trigger_tags_sheet.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -203,8 +204,9 @@ class StressPicker extends StatelessWidget {
 Future<void> showCravingRecheckDialog(
   BuildContext context,
   WidgetRef ref,
-  RecoveryEvent craving,
-) async {
+  RecoveryEvent craving, {
+  bool offerSupport = false,
+}) async {
   final original = craving.metadata['intensity'] as int;
   final value = await showDialog<int>(
     context: context,
@@ -227,7 +229,15 @@ Future<void> showCravingRecheckDialog(
     'same' => 'RECHECK // STILL $value. STAY MOVING.',
     _ => 'RECHECK // $original -> $value. OPEN SOS NOW.',
   }, type: outcome == 'stronger' ? AppNoticeType.error : AppNoticeType.success);
-  if (outcome == 'gone') {
+  if (offerSupport && value >= 8) {
+    final recovery = ref.read(recoveryProvider);
+    await showCravingOverride(
+      context,
+      intensity: value,
+      cravings: recovery.highCravingReceipt,
+      sos: recovery.sosReceipt,
+    );
+  } else if (outcome == 'gone') {
     // It passed: a good moment to leave a note for the next one.
     unawaited(
       maybeShowNoteInviteSheet(context, ref, NoteInviteOccasion.urgePassed),

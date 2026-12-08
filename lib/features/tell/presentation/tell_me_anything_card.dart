@@ -4,6 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/services/app_notice.dart';
+import '../../../core/services/save_action.dart';
+import '../../reality_check/domain/reality_stats.dart';
+import '../../reality_check/domain/recovery_receipts.dart';
+import '../../dashboard/presentation/dashboard_dialogs.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../cravings/presentation/craving_dialog.dart';
 import '../../emergency/presentation/emergency_screen.dart';
@@ -13,6 +18,7 @@ import '../../recovery/application/recovery_provider.dart';
 import '../../recovery/domain/use_check.dart';
 import '../data/feedback_store.dart';
 import '../domain/tell_classifier.dart';
+import '../domain/tell_assessment.dart';
 
 /// P1 "Tell me anything": free text, classified on the phone, answered with
 /// the one action that fits. Nothing is sent anywhere.
@@ -27,6 +33,7 @@ class _TellState extends ConsumerState<TellMeAnythingCard> {
   final _text = TextEditingController();
   TellResult? _result;
   String _said = '';
+  bool _noteSaved = false;
 
   @override
   void dispose() {
@@ -49,6 +56,7 @@ class _TellState extends ConsumerState<TellMeAnythingCard> {
     if (!mounted) return;
     setState(() {
       _said = said;
+      _noteSaved = false;
       _result = result;
       _text.clear();
     });
@@ -62,12 +70,37 @@ class _TellState extends ConsumerState<TellMeAnythingCard> {
         label: Text(label),
       );
 
-  List<Widget> _reply(TellResult r) => switch (r.kind) {
-    TellKind.relapse => [
-      const Text(
-        'Thank you for telling me. That took guts. Want to write it down so the count stays honest?',
+  void _openSos() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => const EmergencyScreen(),
+        fullscreenDialog: true,
       ),
-      _action('tell-log-relapse', 'LOG IT', Icons.history, () {
+    );
+  }
+
+  Widget _sosAction() => HoldToTextSos(
+    onTap: _openSos,
+    child: _action('tell-open-sos', 'OPEN SOS', Icons.sos, _openSos),
+  );
+
+  Future<void> _saveMyNote() async {
+    if (_noteSaved) return;
+    final saved = await saveAction(
+      context,
+      () => ref.read(recoveryProvider).addFutureLetter(_said),
+    );
+    if (!saved || !mounted) return;
+    setState(() => _noteSaved = true);
+    AppNotice.show(context, 'Saved to your notes.');
+  }
+
+  List<Widget> _reply(TellResult r) => switch (r.kind) {
+    TellKind.urgent => [_sosAction()],
+    TellKind.relapse => [
+      _sosAction(),
+      _action('tell-log-relapse', 'CONFIRM A LOG', Icons.history, () {
         final h = r.hoursAgo;
         showRelapseLogSheet(
           context,
@@ -77,21 +110,7 @@ class _TellState extends ConsumerState<TellMeAnythingCard> {
       }),
     ],
     TellKind.aboutToUse => [
-      const Text(
-        "I hear you. Let's just get through the next 10 minutes together.",
-      ),
-      HoldToTextSos(
-        onTap: () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => const EmergencyScreen(),
-              fullscreenDialog: true,
-            ),
-          );
-        },
-        child: _action('tell-open-sos', 'OPEN SOS', Icons.sos, () {}),
-      ),
+      _sosAction(),
       _action(
         'tell-log-craving',
         'LOG CRAVING',
@@ -113,27 +132,39 @@ class _TellState extends ConsumerState<TellMeAnythingCard> {
         ),
       ),
     ],
-    TellKind.other => [
-      const Text(
-        "Got it. Nothing logged. If it's about the app, I can keep it for AP.",
-      ),
+    TellKind.condition || TellKind.other => [
       _action(
-        'tell-save-feedback',
-        'KEEP FOR AP',
-        Icons.feedback_outlined,
-        () async {
-          await ref.read(feedbackStoreProvider).add(_said);
-          if (mounted) {
-            setState(() => _result = const TellResult(TellKind.feedback));
-          }
-        },
+        'tell-check-in',
+        'CHECK IN',
+        Icons.fact_check_outlined,
+        () => showCheckInDialog(context, ref, onHelp: _openSos),
       ),
+      if (!_noteSaved && ref.read(recoveryProvider).isLoaded)
+        TextButton(
+          key: const ValueKey('tell-save-note'),
+          onPressed: _saveMyNote,
+          child: const Text('SAVE TO MY NOTES'),
+        ),
     ],
   };
 
   @override
   Widget build(BuildContext context) {
     final r = _result;
+    final recovery = ref.watch(recoveryProvider);
+    final contextual = r != null && r.kind != TellKind.feedback;
+    final now = recovery.currentTime.toLocal();
+    final hours =
+        contextual &&
+            recovery.realityCheck.receipts &&
+            (r.kind == TellKind.aboutToUse ||
+                r.kind == TellKind.condition ||
+                r.kind == TellKind.other)
+        ? DangerHours.fromUses(
+            recovery.events.where(isLeanUse).map((e) => e.timestamp).toList(),
+            now,
+          )
+        : null;
     return GlassCard(
       accent: cyan,
       child: Column(
@@ -160,6 +191,20 @@ class _TellState extends ConsumerState<TellMeAnythingCard> {
           ),
           if (r != null) ...[
             const SizedBox(height: 10),
+            if (contextual) ...[
+              Text('YOUR NEXT MOVE', style: eyebrowStyle.copyWith(color: cyan)),
+              const SizedBox(height: 6),
+              Text(
+                assessTell(
+                  result: r,
+                  hours: hours,
+                  worked: recovery.whatWorked,
+                  now: now,
+                ),
+                key: const ValueKey('tell-assessment'),
+              ),
+              const SizedBox(height: 8),
+            ],
             for (final w in _reply(r))
               Padding(padding: const EdgeInsets.only(bottom: 6), child: w),
           ],

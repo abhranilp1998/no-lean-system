@@ -69,6 +69,7 @@ typedef AmbushDay = ({
   int startMinute,
   int endMinute,
   int checkInSince,
+  bool answered,
   String body,
 });
 
@@ -78,6 +79,7 @@ List<AmbushDay> planAmbushDays({
   required DateTime now,
   required bool Function(DateTime) muted,
   required int configuredStartMinute,
+  bool includeAnswered = false,
 }) {
   final today = DateTime(now.year, now.month, now.day);
   final uses = [
@@ -109,25 +111,27 @@ List<AmbushDay> planAmbushDays({
     // overnight cluster, the check-in period starts at the lead-in.
     final checkInSince = math.min(start, configuredStartMinute);
     final checkInStart = at(checkInSince);
-    if (checkIns.any((t) => !t.isBefore(checkInStart) && t.isBefore(at(end)))) {
-      continue;
-    }
+    final answered = checkIns.any(
+      (t) => !t.isBefore(checkInStart) && t.isBefore(at(end)),
+    );
+    if (answered && !includeAnswered) continue;
     var minute = start;
     while (minute < end && muted(at(minute))) {
       minute++;
     }
     if (minute == end) continue;
-    final count =
-        '${hours.hits} of ${hours.sample} logged slips fell '
-        'in ${hours.label}.';
+    final count = hours.sample < 3
+        ? 'Your usual check-in is still open.'
+        : '${hours.hits} of ${hours.sample} recent logged slips fell in ${hours.label}.';
     plans.add((
       date: dateKey(day),
       startMinute: minute,
       endMinute: end,
       checkInSince: checkInSince,
+      answered: answered,
       body: sunday
-          ? '$count Sunday is on the record too. Check in now.'
-          : '$count Check in before the pattern repeats.',
+          ? '$count Sunday still counts. Put an answer on the record.'
+          : '$count Same window. Change your next move. Check in now.',
     ));
   }
   return plans;

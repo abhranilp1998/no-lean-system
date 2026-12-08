@@ -62,14 +62,25 @@ Future<void> showPledgeDialog(BuildContext context, WidgetRef ref) async {
   }
 }
 
-Future<void> showCheckInDialog(BuildContext context, WidgetRef ref) async {
-  final stayedClean = await showDialog<bool>(
+enum _CheckInAnswer { safe, used, help }
+
+Future<void> showCheckInDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  String? coaching,
+  VoidCallback? onHelp,
+}) async {
+  final answer = await showDialog<_CheckInAnswer>(
     context: context,
     builder: (dialogContext) => AppDialog(
       title: 'EVENING CHECK-IN',
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (coaching != null) ...[
+            Text(coaching, key: const ValueKey('adaptive-check-in-coaching')),
+            const SizedBox(height: 12),
+          ],
           const Align(
             alignment: Alignment.centerLeft,
             child: Text(
@@ -84,12 +95,18 @@ Future<void> showCheckInDialog(BuildContext context, WidgetRef ref) async {
               label: 'YES — I STAYED CLEAN',
               color: toxic,
               icon: Icons.check,
-              onTap: () => Navigator.pop(dialogContext, true),
+              onTap: () => Navigator.pop(dialogContext, _CheckInAnswer.safe),
             ),
           ),
+          if (onHelp != null)
+            TextButton(
+              onPressed: () =>
+                  Navigator.pop(dialogContext, _CheckInAnswer.help),
+              child: const Text('OPEN SOS'),
+            ),
           const SizedBox(height: 10),
           TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
+            onPressed: () => Navigator.pop(dialogContext, _CheckInAnswer.used),
             child: const Text(
               'NO — RECORD A RELAPSE',
               style: TextStyle(color: red),
@@ -100,7 +117,7 @@ Future<void> showCheckInDialog(BuildContext context, WidgetRef ref) async {
     ),
   );
   if (!context.mounted) return;
-  if (stayedClean == true) {
+  if (answer == _CheckInAnswer.safe) {
     if (!await saveAction(
       context,
       () => ref.read(recoveryProvider).recordEveningCheckIn(),
@@ -114,7 +131,9 @@ Future<void> showCheckInDialog(BuildContext context, WidgetRef ref) async {
         type: AppNoticeType.success,
       );
     }
-  } else if (stayedClean == false) {
+  } else if (answer == _CheckInAnswer.help) {
+    onHelp?.call();
+  } else if (answer == _CheckInAnswer.used) {
     await showRelapseDialog(context, ref);
   }
 }

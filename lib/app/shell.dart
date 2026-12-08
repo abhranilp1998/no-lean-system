@@ -25,6 +25,9 @@ import '../features/cravings/presentation/craving_dialog.dart';
 import '../features/cravings/presentation/craving_wave_screen.dart';
 import '../features/zones/presentation/zones_screen.dart';
 import '../features/dashboard/presentation/dashboard_screen.dart';
+import '../features/dashboard/presentation/dashboard_dialogs.dart';
+import '../features/reality_check/domain/actionable_notices.dart';
+import '../features/reality_check/presentation/reality_check_screen.dart';
 import '../features/dates/domain/high_risk_dates.dart';
 import '../features/dates/presentation/high_risk_dates_screen.dart';
 import '../features/dates/presentation/high_risk_plan_sheet.dart';
@@ -93,6 +96,7 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
   DateTime? _deferredUseCheckAt;
   String? _deferredUseCheckNote;
   bool _deferredLetter = false;
+  String? _deferredAdaptiveAction;
 
   /// Daily check-in "Used" tapped while the app was locked: logged after the
   /// unlock with the original tap time.
@@ -488,6 +492,7 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
         _deferredUseCheckAt != null ||
         _deferredRelapse ||
         _deferredLetter ||
+        _deferredAdaptiveAction != null ||
         _deferredCheckInUsedAt != null;
     final recovery = ref.read(recoveryProvider);
     final followUp =
@@ -524,6 +529,12 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
     } else if (_deferredRelapse) {
       _deferredRelapse = false;
       _pendingActions.add('relapse');
+      unawaited(_drainActions());
+    }
+    final adaptive = _deferredAdaptiveAction;
+    if (adaptive != null) {
+      _deferredAdaptiveAction = null;
+      _pendingActions.add(adaptive);
       unawaited(_drainActions());
     }
     if (_deferredLetter) {
@@ -632,7 +643,13 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
       while (_pendingActions.isNotEmpty) {
         if (!mounted) return;
         final action = _pendingActions.removeAt(0);
-        if (action == 'sos') {
+        if (isAdaptiveNoticeAction(action)) {
+          if (_resolveLock() != null) {
+            _deferredAdaptiveAction = action;
+            continue;
+          }
+          await _openAdaptiveNotice(action);
+        } else if (action == 'sos') {
           await Navigator.push(
             context,
             MaterialPageRoute(builder: (_) => const EmergencyScreen()),
@@ -659,6 +676,33 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
       }
     } finally {
       _handlingAction = false;
+    }
+  }
+
+  Future<void> _openAdaptiveNotice(String action) async {
+    final recovery = ref.read(recoveryProvider);
+    if (action == adaptiveCheckInAction) {
+      await showCheckInDialog(
+        context,
+        ref,
+        coaching: recovery.adaptiveCheckInCoaching,
+        onHelp: () => _handleWidgetAction('sos'),
+      );
+    } else if (action == adaptiveReceiptAction) {
+      await RealityCheckScreen.open(context);
+    } else {
+      final id = action.substring(adaptiveRecheckPrefix.length);
+      final craving = recovery.adaptiveRecheckFor(id);
+      if (craving == null) {
+        AppNotice.show(context, 'That follow-up has closed.');
+      } else {
+        await showCravingRecheckDialog(
+          context,
+          ref,
+          craving,
+          offerSupport: true,
+        );
+      }
     }
   }
 
