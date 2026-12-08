@@ -10,6 +10,7 @@ import '../../settings/presentation/widgets/settings_controls.dart';
 import '../domain/reality_check_state.dart';
 import '../domain/reality_facts.dart';
 import '../domain/reality_stats.dart';
+import '../domain/receipts.dart';
 import 'reality_check_widgets.dart';
 
 /// Every fact, grouped by category, each with its source. Works offline.
@@ -25,6 +26,7 @@ class RealityCheckScreen extends ConsumerWidget {
     final recovery = ref.watch(recoveryProvider);
     final rc = recovery.realityCheck;
     final stats = recovery.realityStats;
+    final List<Receipt> receipts = recovery.receipts;
     final v = stats.values;
     final numbers = <(String, String?)>[
       ('Spent', v['spentTotal']),
@@ -91,6 +93,40 @@ class RealityCheckScreen extends ConsumerWidget {
               ],
             ),
           ),
+          if (rc.receipts && receipts.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            GlassCard(
+              key: const ValueKey('reality-receipts'),
+              accent: red,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'YOUR RECEIPTS',
+                    style: eyebrowStyle.copyWith(color: red),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'Worked out from your own log on this phone. Nothing leaves it.',
+                    style: TextStyle(fontSize: 11, color: muted),
+                  ),
+                  for (final r in receipts)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Text(
+                        r.text,
+                        key: ValueKey('reality-receipt-${r.id}'),
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          height: 1.35,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           _WeightCard(state: rc),
           const SizedBox(height: 12),
@@ -132,6 +168,20 @@ class RealityCheckScreen extends ConsumerWidget {
               () => ref
                   .read(recoveryProvider)
                   .setRealityCheckPrefs(friendLines: on),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SettingToggle(
+            key: const ValueKey('reality-toggle-receipts'),
+            title: 'Receipts from your own log',
+            subtitle:
+                'Your own times, streaks, spend and words, thrown back at you: on Home, after a log, and in the daily notification (no quotes, no places there)',
+            value: rc.receipts,
+            color: red,
+            onChanged: (on) => saveAction(
+              context,
+              () =>
+                  ref.read(recoveryProvider).setRealityCheckPrefs(receipts: on),
             ),
           ),
           const SizedBox(height: 8),

@@ -9,6 +9,7 @@ import '../../recovery/application/recovery_provider.dart';
 import '../domain/friend_lines.dart';
 import '../domain/reality_facts.dart';
 import '../domain/reality_stats.dart';
+import '../domain/receipts.dart';
 import 'reality_check_screen.dart';
 
 Color realityColor(RealityCategory c) => switch (c) {
@@ -82,6 +83,48 @@ class RealityFactTile extends StatelessWidget {
                 : 'SOURCE: ${s.title}\n${s.url}',
             style: microStyle.copyWith(fontSize: 8.5),
           ),
+      ],
+    );
+  }
+}
+
+/// One receipt: a fact about him, computed from his own log on this phone.
+class ReceiptTile extends StatelessWidget {
+  const ReceiptTile({
+    required this.receipt,
+    this.large = false,
+    this.factual = false,
+    super.key,
+  });
+
+  final Receipt receipt;
+  final bool large;
+
+  /// Use the plain after-log wording (no taunts, no quotes).
+  final bool factual;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = factual
+        ? (receipt.afterLogText ?? receipt.text)
+        : receipt.text;
+    return Column(
+      key: ValueKey('receipt-${receipt.id}'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'YOUR RECEIPT · FROM YOUR OWN LOG',
+          style: microStyle.copyWith(color: red, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          text,
+          style: TextStyle(
+            fontSize: large ? 17 : 15,
+            height: 1.4,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
       ],
     );
   }
@@ -171,12 +214,17 @@ class _RealityCheckCardState extends ConsumerState<RealityCheckCard> {
     final friend = recovery.realityCheck.homeShowsFriend
         ? recovery.realityCheck.currentFriend
         : null;
-    if (fact == null && friend == null) return const SizedBox.shrink();
+    final receipt = friend == null ? recovery.homeReceipt : null;
+    if (fact == null && friend == null && receipt == null) {
+      return const SizedBox.shrink();
+    }
     return Padding(
       padding: const EdgeInsets.only(bottom: 22),
       child: GlassCard(
         key: const ValueKey('reality-card'),
-        accent: friend != null ? cyan : realityColor(fact!.category),
+        accent: friend != null
+            ? cyan
+            : (receipt != null ? red : realityColor(fact!.category)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -184,6 +232,8 @@ class _RealityCheckCardState extends ConsumerState<RealityCheckCard> {
             const SizedBox(height: 8),
             if (friend != null)
               FriendLineTile(line: friend)
+            else if (receipt != null)
+              ReceiptTile(receipt: receipt)
             else
               RealityFactTile(fact: fact!, stats: recovery.realityStats),
             const SizedBox(height: 4),
@@ -243,6 +293,16 @@ Future<void> showRealityAfterLogSheet(BuildContext context) async {
               ),
             ),
             const SizedBox(height: 14),
+            if (recovery.afterLogReceipt != null) ...[
+              ReceiptTile(
+                receipt: recovery.afterLogReceipt!,
+                large: true,
+                factual: true,
+              ),
+              const SizedBox(height: 14),
+              const Divider(color: panelRaised),
+              const SizedBox(height: 10),
+            ],
             RealityFactTile(fact: fact, stats: stats, large: true),
             if (recovery.realityCheck.friendLines &&
                 recovery.realityCheck.currentFriend != null) ...[

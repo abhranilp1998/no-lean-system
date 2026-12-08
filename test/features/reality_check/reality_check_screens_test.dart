@@ -76,9 +76,57 @@ Map<String, dynamic> fixtureState() => {
   ],
 };
 
+/// Synthetic heavy month for the receipt screenshots (no real data).
+Map<String, dynamic> receiptState() {
+  var n = 0;
+  Map<String, dynamic> e(String type, DateTime at, Map<String, dynamic> m) => {
+    'id': 's${n++}',
+    'type': type,
+    'timestamp': at.toIso8601String(),
+    'metadata': m,
+  };
+  return {
+    'stateVersion': 18,
+    'dailySpend': 250.0,
+    'events': [
+      e('recoveryStart', DateTime(2026, 11, 1), {}),
+      for (var day = 2; day <= 30; day++)
+        if (day < 14 || day > 19)
+          e('relapse', DateTime(2026, 11, day, 19, 5 + day), {
+            'relapseType': 'fullLean',
+            'cost': 250.0,
+            'attemptedSos': false,
+            'contextTags': ['After Work'],
+          }),
+      for (final day in [1, 3, 5, 7])
+        e('relapse', DateTime(2026, 12, day, 19, 40), {
+          'relapseType': 'fullLean',
+          'cost': 250.0,
+        }),
+      for (final day in [1, 8, 15, 22, 29])
+        e('relapse', DateTime(2026, 11, day, 16), {'relapseType': 'fullLean'}),
+      e('relapse', DateTime(2026, 11, 10, 22), {'relapseType': 'benzo'}),
+      for (final day in [3, 4, 6, 9])
+        e('craving', DateTime(2026, 11, day, 18), {
+          'intensity': 9,
+          'trigger': 'After Work',
+          'note': '',
+        }),
+      for (final day in [14, 16, 18])
+        e('sosStart', DateTime(2026, 11, day, 19), {}),
+      for (final day in [4, 5, 6]) e('pledge', DateTime(2026, 11, day, 9), {}),
+      e('relapse', DateTime(2026, 12, 6, 19, 50), {
+        'relapseType': 'fullLean',
+        'note': 'I am done wasting my evenings on this.',
+      }),
+    ],
+  };
+}
+
 Future<RecoveryController> pump(
   WidgetTester tester,
   Widget screen, {
+  Map<String, dynamic>? state,
   double height = 900,
   Future<void> Function(RecoveryController c)? prepare,
 }) async {
@@ -88,7 +136,7 @@ Future<RecoveryController> pump(
   late RecoveryController c;
   await tester.runAsync(() async {
     c = RecoveryController(
-      store: MemoryRecoveryStore(jsonEncode(fixtureState())),
+      store: MemoryRecoveryStore(jsonEncode(state ?? fixtureState())),
       relapseLock: FakeRelapseLock(),
       now: () => fixtureNow,
       scheduleRealityNotices: (_) async {},
@@ -178,11 +226,14 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
     expect(c.realityCheck.homeShowsFriend, isFalse);
-    final first = c.realityCheck.currentId;
+    expect(c.realityCheck.currentId, isNot('danger_codeine_mg'));
+    // Turn 2 is a receipt (the fixture supports the 30-day spend one).
     await tester.tap(find.byKey(const ValueKey('reality-next')));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
-    expect(c.realityCheck.currentId, isNot(first));
+    expect(c.homeReceipt, isNotNull);
+    expect(find.text('YOUR RECEIPT · FROM YOUR OWN LOG'), findsOneWidget);
+    await capture(tester, '09_home_receipt');
     await tester.tap(find.byKey(const ValueKey('reality-next')));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
@@ -316,6 +367,92 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('reality-after-log')), findsNothing);
+  });
+
+  testWidgets('receipts: after-log (factual), screen list, Home', (
+    tester,
+  ) async {
+    final c = await pump(
+      tester,
+      Builder(
+        builder: (context) => Scaffold(
+          backgroundColor: Colors.black,
+          body: Center(
+            child: TextButton(
+              key: const ValueKey('open'),
+              onPressed: () => showRealityAfterLogSheet(context),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+      state: receiptState(),
+      height: 900,
+    );
+    expect(c.receipts.first.id, 'hour_cluster');
+    await tester.tap(find.byKey(const ValueKey('open')));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    expect(c.afterLogReceipt?.id, 'hour_cluster');
+    expect(
+      find.textContaining('uses were all between 7 and 9 PM.'),
+      findsOneWidget,
+    );
+    expect(find.text('~ AP'), findsOneWidget);
+    await capture(tester, '10_after_log_receipt');
+  });
+
+  testWidgets('receipts list on the reality check screen; toggle hides it', (
+    tester,
+  ) async {
+    final c = await pump(
+      tester,
+      const RealityCheckScreen(),
+      state: receiptState(),
+      height: 1900,
+    );
+    expect(find.byKey(const ValueKey('reality-receipts')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('reality-receipt-own_words_0')),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('you wrote "I am done wasting my evenings on this"'),
+      findsOneWidget,
+    );
+    await capture(tester, '11_screen_receipts');
+    await tester.runAsync(() => c.setRealityCheckPrefs(receipts: false));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reality-receipts')), findsNothing);
+  });
+
+  testWidgets('Home receipt turn shows his hour pattern', (tester) async {
+    final c = await pump(
+      tester,
+      const Scaffold(
+        backgroundColor: Colors.black,
+        body: Padding(
+          padding: EdgeInsets.all(16),
+          child: SingleChildScrollView(child: RealityCheckCard()),
+        ),
+      ),
+      state: receiptState(),
+      height: 420,
+      prepare: (c) => c.updateRealityForTest(
+        c.realityCheck.copyWith(
+          homeTurn: 1,
+          currentId: 'danger_codeine_mg',
+          seen: ['danger_codeine_mg'],
+          shownAt: fixtureNow,
+        ),
+      ),
+    );
+    await tester.tap(find.byKey(const ValueKey('reality-next')));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    expect(c.homeReceipt?.id, 'hour_cluster');
+    expect(find.textContaining('Tonight is no different.'), findsOneWidget);
+    await capture(tester, '12_home_receipt_hours');
   });
 
   test('weight state is optional', () {
