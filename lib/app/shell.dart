@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../features/taper/presentation/taper_screen.dart';
 import '../features/recovery/domain/use_check.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -440,6 +441,8 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
       unawaited(_answerUseCheck(actionId));
     } else if (actionId == NotificationService.useCheckOpenAction) {
       unawaited(_openUseCheckPrompt());
+    } else if (actionId == NotificationService.taperOpenAction) {
+      unawaited(TaperScreen.open(context));
     } else if (actionId == 'action_safe') {
       unawaited(_checkIn());
     } else if (actionId == 'action_recheck') {

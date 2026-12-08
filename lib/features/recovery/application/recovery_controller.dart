@@ -40,6 +40,7 @@ import '../../zones/domain/danger_zone.dart';
 import '../../zones/domain/zone_entry.dart';
 import '../../zones/services/geofence_gateway.dart';
 import '../../zones/services/zone_entry_inbox.dart';
+import '../../taper/domain/taper_plan.dart';
 
 const defaultReasons = <String>[
   'I am done financing a habit that steals my evenings.',
@@ -125,7 +126,9 @@ class RecoveryController extends ChangeNotifier {
   /// v16 adds `companion` (substances, triggers, reach-out texts, message
   /// history, slip notes). v13–v15 snapshots load with defaults.
   /// v17: (C) data fixes (see data_fixes_v12.dart), applied once on read.
-  static const stateVersion = 17;
+  /// v18 adds `taper` (self-taper plans and daily check-ins). v2–v17 states
+  /// load with no taper and keep everything else.
+  static const stateVersion = 18;
 
   final Future<bool> Function(DateTime at) _scheduleCravingCheck;
   final Future<bool> Function(UseCheck check) _scheduleUseCheck;
@@ -226,6 +229,9 @@ class RecoveryController extends ChangeNotifier {
   /// Notes to self (state v14+). Shown only inside the app, behind the PIN.
   List<FutureLetter> futureLetters = [];
   CompanionState companion = const CompanionState();
+
+  /// Self-taper plans and check-ins (state v18).
+  TaperState taper = const TaperState();
 
   /// In-app distance checks while NO LEAN is open (opt-in).
   bool zoneMonitoring = false;
@@ -398,6 +404,7 @@ class RecoveryController extends ChangeNotifier {
       zones = DangerZone.decodeList(map['zones']);
       futureLetters = _decodeLetters(map['futureLetters']);
       companion = CompanionState.fromJson(map['companion']);
+      taper = TaperState.fromJson(map['taper']);
       relapseCooldownUntil = DateTime.tryParse(
         map['relapseCooldownUntil']?.toString() ?? '',
       );
@@ -426,6 +433,7 @@ class RecoveryController extends ChangeNotifier {
       unawaited(syncWidget());
       unawaited(_syncRiskNotifications());
       unawaited(_syncGeofences());
+      unawaited(_syncTaperReminder());
     } catch (_) {
       isLoaded = false;
       loadStatus = RecoveryLoadStatus.error;
@@ -699,6 +707,7 @@ class RecoveryController extends ChangeNotifier {
     'zones': zones.map((zone) => zone.toJson()).toList(),
     'futureLetters': futureLetters.map((l) => l.toJson()).toList(),
     'companion': companion.toJson(),
+    'taper': taper.toJson(),
     'zoneMonitoring': zoneMonitoring,
     'streetTiles': streetTiles,
     'positionNotification': positionNotification,
@@ -719,6 +728,7 @@ class RecoveryController extends ChangeNotifier {
     zones = DangerZone.decodeList(map['zones']);
     futureLetters = _decodeLetters(map['futureLetters']);
     companion = CompanionState.fromJson(map['companion']);
+    taper = TaperState.fromJson(map['taper']);
     relapseCooldownUntil = DateTime.tryParse(
       map['relapseCooldownUntil']?.toString() ?? '',
     );
@@ -1025,6 +1035,7 @@ class RecoveryController extends ChangeNotifier {
     List<FutureLetter> importedLetters = const [],
     List<RecoveryEvent> importedHidden = const [],
     CompanionState? importedCompanion,
+    TaperState? importedTaper,
     Map<String, dynamic>? preferences,
     bool restorePreferences = false,
     String? pin,
@@ -1067,6 +1078,10 @@ class RecoveryController extends ChangeNotifier {
     futureLetters = [...futureLetters, ...newLetters];
     if (importedCompanion != null) {
       companion = companion.mergeImported(importedCompanion);
+    }
+    if (importedTaper != null && !importedTaper.isEmpty) {
+      taper = taper.mergeImported(importedTaper);
+      unawaited(_syncTaperReminder());
     }
     if (restorePreferences && preferences != null) {
       final previousWindow = riskWindow;
@@ -1873,6 +1888,124 @@ class RecoveryController extends ChangeNotifier {
   ) => _transaction(() async {
     companion = change(companion);
   });
+
+  /// Starts a self taper. Lean only: benzos are never self-tapered.
+  Future<TaperPlan> startTaper({
+    required double startMl,
+    required TaperPace pace,
+  }) async {
+    final plan = TaperPlan.start(
+      id: const Uuid().v4(),
+      startMl: startMl,
+      pace: pace,
+      now: _now(),
+    );
+    await _transaction(() => taper = taper.withPlan(plan));
+    unawaited(_syncTaperReminder());
+    return plan;
+  }
+
+  Future<void> _updateActiveTaper(
+    TaperPlan Function(TaperPlan plan) change,
+  ) async {
+    await _transaction(() {
+      final active = taper.active;
+      if (active == null) throw StateError('No taper is running.');
+      taper = taper.withPlan(change(active));
+    });
+    unawaited(_syncTaperReminder());
+  }
+
+  /// Stays longer on the current step. Always allowed.
+  Future<void> holdTaper() => _updateActiveTaper((p) => p.hold(_now()));
+
+  /// Moves one step down, only when he says he is ready.
+  Future<void> taperStepDown() => _updateActiveTaper((p) => p.stepDown(_now()));
+
+  /// Restarts the schedule from what he really takes (never above the
+  /// original start).
+  Future<void> replanTaper(double realMl, {String reason = 'manual'}) =>
+      _updateActiveTaper((p) => p.replan(realMl, _now(), reason: reason));
+
+  Future<void> changeTaperPace(TaperPace pace) =>
+      _updateActiveTaper((p) => p.changePace(pace, _now()));
+
+  Future<void> stopTaper() => _updateActiveTaper((p) => p.stop(_now()));
+
+  Future<void> setTaperReminder({bool? on, int? minutes}) => _updateActiveTaper(
+    (p) =>
+        p.copyWith(reminderOn: on, reminderMinutes: minutes, updatedAt: _now()),
+  );
+
+  /// Saves today's taper check-in. When [logAsUse] is on and he took more
+  /// lean today than is already in history, the difference is logged as a
+  /// normal lean use (source `taper`) at [takenAt]: taper doses are use, not
+  /// clean time. That uses the protected relapse flow, so the same PIN,
+  /// timer and milestone rules apply. Nothing is saved unless that succeeds.
+  Future<ProtectedActionResult> recordTaperCheckIn({
+    required double takenMl,
+    required int symptoms,
+    required int sleep,
+    required int mood,
+    bool logAsUse = true,
+    DateTime? takenAt,
+    String? pin,
+    bool tryBiometrics = true,
+  }) async {
+    final active = taper.active;
+    if (active == null) throw StateError('No taper is running.');
+    if (!takenMl.isFinite || takenMl < 0 || takenMl > maxDoseMl) {
+      throw ArgumentError('Enter how much you took today (0 if none).');
+    }
+    final now = _now();
+    final at = takenAt ?? now;
+    final extra = takenMl - loggedLeanMlOn(events, at);
+    var logged = false;
+    if (logAsUse && extra > .5) {
+      final result = await recordRelapse(
+        pin: pin,
+        tryBiometrics: tryBiometrics,
+        source: 'taper',
+        extraMetadata: {'taperPlanId': active.id},
+        entries: [
+          RelapseLogEntry(
+            occurredAt: at,
+            type: RelapseType.fullLean,
+            note: 'Taper dose (daily check-in)',
+            attemptedSos: false,
+            quantity: '${formatAmount(extra)} ml',
+            dose: DoseAmount.entered(extra, DoseUnit.ml, bottleMl: bottleMl),
+          ),
+        ],
+      );
+      if (result != ProtectedActionResult.completed) return result;
+      logged = true;
+    }
+    final previous = active.checkInFor(at);
+    await _updateActiveTaper(
+      (p) => p.recordCheckIn(
+        TaperCheckIn(
+          day: taperDayKey(at),
+          takenMl: takenMl,
+          targetMl: p.targetMl,
+          symptoms: symptoms.clamp(0, 4),
+          sleep: sleep.clamp(0, 2),
+          mood: mood.clamp(0, 2),
+          recordedAt: now,
+          loggedAsUse: logged || (previous?.loggedAsUse ?? false),
+        ),
+      ),
+    );
+    return ProtectedActionResult.completed;
+  }
+
+  Future<void> _syncTaperReminder() async {
+    try {
+      await NotificationService.instance.syncTaperReminder(taper.active);
+    } catch (_) {
+      /* Notifications never block local history. */
+    }
+  }
 
   /// Clean-hours ever reached (best streak or current): milestones below
   /// this stay earned after a slip.

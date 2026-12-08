@@ -26,6 +26,7 @@ Future<void> exportRecoveryData(
       letters: recovery.futureLetters,
       withdrawal: await _withdrawalSection(),
       companion: recovery.companion,
+      taper: recovery.taper,
       hiddenDuplicates: recovery.hiddenDuplicates,
       feedbackNotes: await exportFeedbackNotes(),
     );
@@ -105,6 +106,7 @@ Future<void> importRecoveryData(BuildContext context, WidgetRef ref) async {
         importedZones: preview.zones,
         importedLetters: preview.letters,
         importedCompanion: preview.companion,
+        importedTaper: preview.taper,
         importedHidden: preview.hiddenDuplicates,
         preferences: preview.preferences,
         restorePreferences: choice.restorePreferences,
@@ -121,6 +123,7 @@ Future<void> importRecoveryData(BuildContext context, WidgetRef ref) async {
           importedZones: preview.zones,
           importedLetters: preview.letters,
           importedCompanion: preview.companion,
+          importedTaper: preview.taper,
           importedHidden: preview.hiddenDuplicates,
           preferences: preview.preferences,
           restorePreferences: choice.restorePreferences,

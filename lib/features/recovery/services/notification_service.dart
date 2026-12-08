@@ -13,6 +13,8 @@ import '../../zones/domain/zone_entry_recency.dart';
 import '../domain/notification_policy.dart';
 import '../domain/risk_alert_plan.dart';
 import '../domain/risk_window.dart';
+import '../../taper/domain/taper_plan.dart';
+import '../../taper/domain/taper_reminder.dart';
 
 /// Monochrome status-bar icon (`res/drawable/ic_stat_no_lean.xml`). Android
 /// draws small icons from alpha only, and the name is resolved at runtime, so
@@ -504,6 +506,7 @@ class NotificationService {
   ]) {
     if (actionId != null && actionId.isNotEmpty) return actionId;
     if (payload == zoneAlertPayload) return 'action_zone_open';
+    if (notificationId == taperReminderId) return taperOpenAction;
     return notificationId == useCheckId ? useCheckOpenAction : null;
   }
 
@@ -586,6 +589,66 @@ class NotificationService {
       } catch (_) {}
     }
     return scheduled;
+  }
+
+  static const taperReminderId = 760;
+  static const taperOpenAction = 'action_taper';
+
+  /// Daily taper check-in reminder at the plan's chosen time; cancelled
+  /// when no taper is running or the reminder is off. Wording follows the
+  /// private-notification setting; quiet hours mute it.
+  Future<void> syncTaperReminder(TaperPlan? plan) async {
+    try {
+      await _plugin.cancel(taperReminderId);
+    } catch (_) {}
+    if (plan == null || !plan.isActive || !plan.reminderOn) return;
+    final now = DateTime.now();
+    var at = DateTime(
+      now.year,
+      now.month,
+      now.day,
+      plan.reminderMinutes ~/ 60,
+      plan.reminderMinutes % 60,
+    );
+    if (!at.isAfter(now)) at = at.add(const Duration(days: 1));
+    if (!prefs.allows(NotificationKind.taperCheckIn, at)) return;
+    final text = taperReminderText(plan, prefs, at);
+    try {
+      await _initialize(requestPermission: true);
+      await scheduleWithExactFallback(
+        exactAllowed: await exactAlarmsAllowed(),
+        schedule: (mode) => _plugin.zonedSchedule(
+          taperReminderId,
+          text.title,
+          text.body,
+          tz.TZDateTime.from(at, tz.local),
+          NotificationDetails(
+            android: AndroidNotificationDetails(
+              'taper_checkin_v1',
+              'NO LEAN daily check-in',
+              channelDescription: 'Daily reminder to log today\'s check-in',
+              importance: Importance.defaultImportance,
+              priority: Priority.defaultPriority,
+              visibility: lockScreenVisibility,
+              category: AndroidNotificationCategory.reminder,
+              ticker: neutralNotificationText.title,
+              actions: [
+                AndroidNotificationAction(
+                  taperOpenAction,
+                  prefs.label('CHECK IN', 'OPEN'),
+                  showsUserInterface: true,
+                  cancelNotification: true,
+                ),
+              ],
+            ),
+          ),
+          androidScheduleMode: mode,
+          matchDateTimeComponents: DateTimeComponents.time,
+        ),
+      );
+    } catch (_) {
+      // Optional on tests and unsupported platforms.
+    }
   }
 
   static const cravingCheckId = 710;

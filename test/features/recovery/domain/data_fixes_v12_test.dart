@@ -266,7 +266,7 @@ void main() {
           ],
         ),
       );
-      expect(jsonDecode(v12)['version'], 12);
+      expect(jsonDecode(v12)['version'], BackupService.currentBackupVersion);
       final again = service.validateBackupJson(v12);
       expect(again.events.map((e) => e.id), ['1', '3']);
       expect(again.hiddenDuplicates.map((e) => e.id), ['2']);
@@ -334,6 +334,6 @@ void main() {
     expect(r.metadata['relapseType'], 'fullLean');
     expect(r.metadata['amountMl'], 120.0);
     final saved = jsonDecode(store.value!) as Map<String, dynamic>;
-    expect(saved['stateVersion'], 17);
+    expect(saved['stateVersion'], RecoveryController.stateVersion);
   });
 }

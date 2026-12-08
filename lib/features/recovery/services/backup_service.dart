@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../companion/domain/companion_state.dart';
+import '../../taper/domain/taper_plan.dart';
 import '../../../core/services/feedback_preferences.dart';
 import '../../dashboard/domain/dashboard_notice_style.dart';
 import '../application/recovery_controller.dart';
@@ -34,6 +35,7 @@ class BackupPreview {
     this.letters = const [],
     this.withdrawal,
     this.companion,
+    this.taper,
     this.hiddenDuplicates = const [],
     this.feedbackNotes,
   });
@@ -62,6 +64,10 @@ class BackupPreview {
 
   /// Companion data (backup format 11+). Merged on import.
   final CompanionState? companion;
+
+  /// Self-taper plans and check-ins (backup format 13+). Merged on import;
+  /// older backups have none.
+  final TaperState? taper;
 
   bool get hasPreferences => preferences != null && preferences!.isNotEmpty;
 }
@@ -104,7 +110,9 @@ class BackupService {
   /// message history, slip notes); older formats import without it.
   /// v12: (C) data fixes — dose amount/unit consistency, lean brands,
   /// double-tap dedupe. Older backups are fixed on read.
-  static const int currentBackupVersion = 12;
+  /// Format 13 adds `taper` (self-taper plans and check-ins); older formats
+  /// import without it.
+  static const int currentBackupVersion = 13;
   static const int maxBackupBytes = 5 * 1024 * 1024;
   static const int maxEventCount = 50000;
 
@@ -116,6 +124,7 @@ class BackupService {
     List<FutureLetter> letters = const [],
     Map<String, Object>? withdrawal,
     CompanionState? companion,
+    TaperState? taper,
     List<RecoveryEvent> hiddenDuplicates = const [],
     Object? feedbackNotes,
   }) {
@@ -128,6 +137,7 @@ class BackupService {
           letters: letters,
           withdrawal: withdrawal,
           companion: companion,
+          taper: taper,
           hiddenDuplicates: hiddenDuplicates,
           feedbackNotes: feedbackNotes,
         ),
@@ -143,6 +153,7 @@ class BackupService {
     List<FutureLetter> letters = const [],
     Map<String, Object>? withdrawal,
     CompanionState? companion,
+    TaperState? taper,
     List<RecoveryEvent> hiddenDuplicates = const [],
     Object? feedbackNotes,
   }) {
@@ -156,6 +167,7 @@ class BackupService {
       'excludedSecureData': const ['relapsePin', 'trustedContact'],
       'withdrawal': ?withdrawal,
       if (companion != null) 'companion': companion.toJson(),
+      if (taper != null && !taper.isEmpty) 'taper': taper.toJson(),
       if (hiddenDuplicates.isNotEmpty)
         'hiddenDuplicates': hiddenDuplicates.map((e) => e.toJson()).toList(),
       'feedbackNotes': ?feedbackNotes,
@@ -461,6 +473,7 @@ class BackupService {
           if (map['futureLetters'] != null)
             'futureLetters': map['futureLetters'],
           if (map['companion'] != null) 'companion': map['companion'],
+          if (map['taper'] != null) 'taper': map['taper'],
           if (map['hiddenDuplicates'] != null)
             'hiddenDuplicates': map['hiddenDuplicates'],
         };
@@ -554,6 +567,7 @@ class BackupService {
         companion: map['companion'] is Map
             ? CompanionState.fromJson(map['companion'])
             : null,
+        taper: map['taper'] is Map ? TaperState.fromJson(map['taper']) : null,
         hiddenDuplicates: hidden,
         feedbackNotes: map['feedbackNotes'],
       );
