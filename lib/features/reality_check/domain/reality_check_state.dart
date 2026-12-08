@@ -35,7 +35,8 @@ class WeightEntry {
 }
 
 /// Reality-check preferences, rotation deck and optional weight log
-/// (state v18 `realityCheck`, backup v13 `realityCheck`).
+/// (state v18 `realityCheck`, backup v13 `realityCheck`). Receipt keys are
+/// optional: older realityCheck data loads with receipts on and an empty deck.
 ///
 /// Rotation: every fact is shown once before any repeats. [seen] holds the
 /// ids shown in the current cycle; when every fact has been seen the cycle
@@ -55,6 +56,10 @@ class RealityCheckState {
     this.currentFriendId,
     this.friendSeen = const [],
     this.friendCycle = 0,
+    this.receipts = true,
+    this.currentReceiptId,
+    this.receiptSeen = const [],
+    this.receiptCycle = 0,
   });
 
   /// Rotating fact on Home.
@@ -84,8 +89,20 @@ class RealityCheckState {
   final List<String> friendSeen;
   final int friendCycle;
 
-  /// Home: 2 facts, then 1 AP line.
+  /// Receipts from his own log (computed live, see receipts.dart). On by
+  /// default.
+  final bool receipts;
+
+  /// Receipt deck: ids shown this cycle. Receipts are dealt strongest
+  /// first, each once before any repeat.
+  final String? currentReceiptId;
+  final List<String> receiptSeen;
+  final int receiptCycle;
+
+  /// Home: 2 facts, then 1 AP line. With receipts on (and his data
+  /// supporting at least one), the 2nd of every 3 is a receipt instead.
   static const homeFriendEvery = 3;
+  static const homeReceiptTurn = 2;
 
   /// Home rotates to a new fact after this long, or on NEXT.
   static const rotateAfter = Duration(hours: 6);
@@ -95,6 +112,13 @@ class RealityCheckState {
 
   FriendLine? get currentFriend =>
       currentFriendId == null ? null : friendLinesById[currentFriendId];
+
+  /// Whether the Home card is on a receipt turn (the UI still checks the
+  /// receipt is supported by today's data, and falls back to the fact).
+  bool get homeShowsReceipt =>
+      receipts &&
+      homeTurn % homeFriendEvery == homeReceiptTurn &&
+      currentReceiptId != null;
 
   /// Whether the Home card is showing an AP line right now.
   bool get homeShowsFriend =>
@@ -117,6 +141,10 @@ class RealityCheckState {
     String? currentFriendId,
     List<String>? friendSeen,
     int? friendCycle,
+    bool? receipts,
+    String? currentReceiptId,
+    List<String>? receiptSeen,
+    int? receiptCycle,
   }) => RealityCheckState(
     homeCard: homeCard ?? this.homeCard,
     afterLog: afterLog ?? this.afterLog,
@@ -131,6 +159,10 @@ class RealityCheckState {
     currentFriendId: currentFriendId ?? this.currentFriendId,
     friendSeen: friendSeen ?? this.friendSeen,
     friendCycle: friendCycle ?? this.friendCycle,
+    receipts: receipts ?? this.receipts,
+    currentReceiptId: currentReceiptId ?? this.currentReceiptId,
+    receiptSeen: receiptSeen ?? this.receiptSeen,
+    receiptCycle: receiptCycle ?? this.receiptCycle,
   );
 
   bool needsRotation(DateTime now) =>
@@ -177,8 +209,19 @@ class RealityCheckState {
   /// One Home rotation: advances the fact deck, or on every 3rd rotation
   /// the AP-line deck (when AP lines are on). Both decks show every item
   /// once before any repeat.
-  RealityCheckState nextHome(DateTime now) {
+  ///
+  /// With receipts on and [receiptIds] not empty, the 2nd of every 3
+  /// rotations deals the receipt deck instead of a fact.
+  RealityCheckState nextHome(
+    DateTime now, {
+    List<String> receiptIds = const [],
+  }) {
     final turn = homeTurn + 1;
+    if (receipts &&
+        receiptIds.isNotEmpty &&
+        turn % homeFriendEvery == homeReceiptTurn) {
+      return nextReceipt(receiptIds).copyWith(homeTurn: turn, shownAt: now);
+    }
     if (friendLines && turn % homeFriendEvery == 0) {
       final drawn = _drawFriend(FriendPlace.home);
       return copyWith(
@@ -214,6 +257,32 @@ class RealityCheckState {
     final random = math.Random(cycleNow * 6151 + seenNow.length * 29 + 5);
     final pick = pool[random.nextInt(pool.length)];
     return (pick, [...seenNow, pick], cycleNow);
+  }
+
+  /// Deals the next receipt from [ids] (strongest first), skipping ones
+  /// already shown this cycle. Ids his data no longer supports are simply
+  /// not dealt, so the deck survives his numbers changing.
+  RealityCheckState nextReceipt(List<String> ids) {
+    if (!receipts || ids.isEmpty) return this;
+    // Home and after-log deal from different subsets; ids outside [ids]
+    // keep their seen mark.
+    final known = ids.toSet();
+    var seenNow = [...receiptSeen];
+    var cycleNow = receiptCycle;
+    var pool = ids.where((id) => !seenNow.contains(id)).toList();
+    if (pool.isEmpty) {
+      cycleNow += 1;
+      seenNow = seenNow.where((id) => !known.contains(id)).toList();
+      pool = ids
+          .where((id) => id != currentReceiptId || ids.length == 1)
+          .toList();
+    }
+    final pick = pool.first;
+    return copyWith(
+      currentReceiptId: pick,
+      receiptSeen: [...seenNow, pick],
+      receiptCycle: cycleNow,
+    );
   }
 
   /// Next AP line for the after-log sheet; advances the AP deck.
@@ -264,6 +333,10 @@ class RealityCheckState {
     'currentFriendId': currentFriendId,
     'friendSeen': friendSeen,
     'friendCycle': friendCycle,
+    'receipts': receipts,
+    'currentReceiptId': currentReceiptId,
+    'receiptSeen': receiptSeen,
+    'receiptCycle': receiptCycle,
   };
 
   /// Missing or malformed values fall back to defaults; never throws.
@@ -277,7 +350,16 @@ class RealityCheckState {
     final friendSeen = raw['friendSeen'];
     final friendCycle = raw['friendCycle'];
     final currentFriendId = raw['currentFriendId'];
+    final currentReceiptId = raw['currentReceiptId'];
+    final receiptSeen = raw['receiptSeen'];
+    final receiptCycle = raw['receiptCycle'];
     return RealityCheckState(
+      receipts: raw['receipts'] != false,
+      currentReceiptId: currentReceiptId is String ? currentReceiptId : null,
+      receiptSeen: receiptSeen is List
+          ? receiptSeen.whereType<String>().toList()
+          : const [],
+      receiptCycle: receiptCycle is int && receiptCycle >= 0 ? receiptCycle : 0,
       friendLines: raw['friendLines'] != false,
       homeTurn: homeTurn is int && homeTurn >= 0 ? homeTurn : 0,
       currentFriendId: currentFriendId is String ? currentFriendId : null,

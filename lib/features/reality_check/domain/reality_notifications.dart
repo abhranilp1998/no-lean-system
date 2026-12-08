@@ -1,6 +1,7 @@
 import '../../recovery/domain/risk_window.dart';
 import 'friend_lines.dart';
 import 'reality_facts.dart';
+import 'receipts.dart';
 
 /// Notification ids 840–846: one reality-check fact per day for the next 7
 /// days. Rescheduled on every app start and settings change, so the facts
@@ -39,20 +40,32 @@ int realityNoticeMinute(RiskWindow window) =>
 /// that falls in quiet hours is skipped ([muted] returns true).
 ///
 /// With [includeFriendLines], notices alternate by calendar day: even days a
-/// fact, odd days an AP line (substance-free wording only). Skipped days
-/// don't break the alternation, because it is keyed to the date.
+/// fact, odd days an AP line (substance-free wording only). With [receipts]
+/// (each must have [Receipt.notifyText]), they join the rotation: fact, AP
+/// line, receipt. Skipped days don't break the rotation, because it is keyed
+/// to the date. Receipt text never quotes his notes or names a place.
 List<RealityNotice> planRealityNotices({
   required DateTime now,
   required RiskWindow window,
   bool Function(DateTime at)? muted,
   bool includeFriendLines = false,
   String? friendName,
+  List<Receipt> receipts = const [],
 }) {
   final facts = notifiableFacts;
   final friends = friendLinesFor(FriendPlace.notification);
-  if (facts.isEmpty && !(includeFriendLines && friends.isNotEmpty)) {
+  final mine = receipts.where((r) => r.notifyText != null).toList();
+  if (facts.isEmpty &&
+      !(includeFriendLines && friends.isNotEmpty) &&
+      mine.isEmpty) {
     return const [];
   }
+  // Slot order per day: fact, AP line, receipt (those available).
+  final slots = <String>[
+    if (facts.isNotEmpty) 'fact',
+    if (includeFriendLines && friends.isNotEmpty) 'friend',
+    if (mine.isNotEmpty) 'receipt',
+  ];
   final minute = realityNoticeMinute(window);
   var day = DateTime(now.year, now.month, now.day);
   var first = DateTime(day.year, day.month, day.day, minute ~/ 60, minute % 60);
@@ -76,10 +89,21 @@ List<RealityNotice> planRealityNotices({
       at.month,
       at.day,
     ).difference(DateTime.utc(2020)).inDays;
-    if (includeFriendLines &&
-        friends.isNotEmpty &&
-        (dayNumber.isOdd || facts.isEmpty)) {
-      final line = friends[(dayNumber ~/ 2) % friends.length];
+    final slot = slots[dayNumber % slots.length];
+    if (slot == 'receipt') {
+      final r = mine[(dayNumber ~/ slots.length) % mine.length];
+      out.add(
+        RealityNotice(
+          id: realityNoticeFirstId + i,
+          at: at,
+          factId: r.id,
+          body: r.notifyText!,
+        ),
+      );
+      continue;
+    }
+    if (slot == 'friend') {
+      final line = friends[(dayNumber ~/ slots.length) % friends.length];
       out.add(
         RealityNotice(
           id: realityNoticeFirstId + i,

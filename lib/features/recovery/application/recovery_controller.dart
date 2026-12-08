@@ -43,6 +43,7 @@ import '../../zones/services/zone_entry_inbox.dart';
 import '../../reality_check/domain/reality_check_state.dart';
 import '../../reality_check/domain/reality_notifications.dart';
 import '../../reality_check/domain/reality_stats.dart';
+import '../../reality_check/domain/receipts.dart';
 
 const defaultReasons = <String>[
   'I am done financing a habit that steals my evenings.',
@@ -1905,6 +1906,34 @@ class RecoveryController extends ChangeNotifier {
     weights: realityCheck.weights,
   );
 
+  /// Receipts his own history supports right now, strongest first. Empty
+  /// when receipts are off. Computed live; nothing is stored.
+  List<Receipt> get receipts {
+    if (!realityCheck.receipts) return const [];
+    final stats = realityStats;
+    return computeReceipts(
+      events: events,
+      now: _now(),
+      riskWindow: riskWindow,
+      spent30: stats.spent30,
+      spentTotal: stats.spentTotal,
+      writings: [
+        for (final l in futureLetters) (text: l.text, at: l.createdAt),
+      ],
+    );
+  }
+
+  /// The receipt on the Home card, when it is a receipt turn and today's
+  /// data still supports it.
+  Receipt? get homeReceipt {
+    if (!realityCheck.homeShowsReceipt) return null;
+    final id = realityCheck.currentReceiptId;
+    return receipts.where((r) => r.id == id).firstOrNull;
+  }
+
+  /// The receipt drawn for the after-log sheet (factual wording).
+  Receipt? afterLogReceipt;
+
   /// Rotates the Home fact when it is stale (or [force]). Every fact is
   /// shown once before any repeats.
   Future<void> rotateRealityFact({bool force = false}) async {
@@ -1912,7 +1941,10 @@ class RecoveryController extends ChangeNotifier {
     if (!force && !realityCheck.needsRotation(_now())) return;
     try {
       await _transaction(() {
-        realityCheck = realityCheck.nextHome(_now());
+        realityCheck = realityCheck.nextHome(
+          _now(),
+          receiptIds: receipts.map((r) => r.id).toList(),
+        );
       });
     } on RecoverySaveException {
       /* The shell shows the non-blocking save error. */
@@ -1923,12 +1955,18 @@ class RecoveryController extends ChangeNotifier {
   /// so it won't repeat on Home until every fact has been shown.
   Future<String?> drawAfterLogFact() async {
     if (!isLoaded || !realityCheck.afterLog) return null;
+    afterLogReceipt = null;
+    final pool = afterLogReceipts(receipts);
     try {
       await _transaction(() {
         realityCheck = realityCheck
             .next(_now(), preferHard: true)
-            .nextAfterLogFriend();
+            .nextAfterLogFriend()
+            .nextReceipt(pool.map((r) => r.id).toList());
       });
+      afterLogReceipt = pool
+          .where((r) => r.id == realityCheck.currentReceiptId)
+          .firstOrNull;
     } on RecoverySaveException {
       return realityCheck.currentId;
     }
@@ -1944,9 +1982,11 @@ class RecoveryController extends ChangeNotifier {
     bool? afterLog,
     bool? notify,
     bool? friendLines,
+    bool? receipts,
   }) async {
     await _transaction(() {
       realityCheck = realityCheck.copyWith(
+        receipts: receipts,
         homeCard: homeCard,
         afterLog: afterLog,
         notify: notify,
@@ -1975,6 +2015,7 @@ class RecoveryController extends ChangeNotifier {
           muted: notificationPrefs.inQuietHours,
           includeFriendLines: realityCheck.friendLines,
           friendName: friendSignatureName,
+          receipts: notifiableReceipts(receipts),
         )
       : const [];
 

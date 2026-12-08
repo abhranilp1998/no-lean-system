@@ -108,3 +108,25 @@ Compiled 8 Dec 2026 IST for NO LEAN's offline "Reality check" facts (`lib/featur
 - **The Hira Singh whole-weight rule's application to syrup comes from High Court rulings** (Allahabad 2026, Chhattisgarh). It is applied when the syrup is held for intoxication, not for medicine.
 - **Street prices are from news reports of specific cities.** His own logged costs always win in the app.
 - **Coupland 2019 (JAMA IM) found no significant dementia link for antihistamines**, so the app makes no dementia claim about promethazine or chlorpheniramine.
+
+## Receipts (his own record, computed on the phone)
+
+`lib/features/reality_check/domain/receipts.dart` turns the app's own history
+into personal confrontations. Nothing is bundled and nothing leaves the
+phone; each receipt appears only when his data clears its threshold. Order
+(strongest first): last-N uses in one 2-hour band; SOS works (uses within 3 h
+after SOS vs uses logged without trying it); back within 2 days; cravings that
+ended in a use within 3 h; his own words (a vow/regret in a note or a note to
+self, then a use within 7 days; notes with profanity, other people, names or
+app feedback are never quoted); worst weekday; longest clean run and how it
+ended; pledges broken the same day; 30-day and total spend; mixing days;
+silent risk evenings (last 30); same-day repeats; uses after 11 PM; top tags;
+danger zone then a use within 2 h.
+
+Where they show: Home (fact, receipt, AP line), the after-log sheet (factual
+wording only, no quotes, no taunts), the Reality check screen (full list), and
+the daily notification (fact, AP line, receipt; substance-free, no quotes, no
+places; private mode still posts the neutral text). Toggle: "Receipts from
+your own log", on by default. Benzo-only, alcohol-only and "other" logs never
+count as a use or break a clean run. The mixing receipt's safety claim rests
+on the benzo/alcohol facts above (FDA boxed warning).
