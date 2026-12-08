@@ -1933,6 +1933,10 @@ class RecoveryController extends ChangeNotifier {
     return realityCheck.currentId;
   }
 
+  @visibleForTesting
+  Future<void> updateRealityForTest(RealityCheckState next) =>
+      _transaction(() => realityCheck = next);
+
   Future<void> setRealityCheckPrefs({
     bool? homeCard,
     bool? afterLog,
