@@ -47,13 +47,13 @@ void main() {
   }
 
   test('no version bump: v17 without the keys loads off at 20:00', () async {
-    expect(RecoveryController.stateVersion, 20);
-    expect(BackupService.currentBackupVersion, 15);
+    expect(RecoveryController.stateVersion, 21);
+    expect(BackupService.currentBackupVersion, 16);
     final (c, store, _) = await loaded();
     expect(c.dailyCheckIn, isFalse);
     expect(c.dailyCheckInMinutes, defaultCheckInMinutes);
     final saved = jsonDecode(store.value!) as Map;
-    expect(saved['stateVersion'], 20);
+    expect(saved['stateVersion'], 21);
   });
 
   test('toggle and time persist and survive a reload', () async {
@@ -63,7 +63,7 @@ void main() {
     final saved = jsonDecode(store.value!) as Map;
     expect(saved['dailyCheckIn'], isTrue);
     expect(saved['dailyCheckInMinutes'], 21 * 60 + 15);
-    expect(saved['stateVersion'], 20);
+    expect(saved['stateVersion'], 21);
     final again = RecoveryController(
       store: store,
       relapseLock: FakeRelapseLock(),

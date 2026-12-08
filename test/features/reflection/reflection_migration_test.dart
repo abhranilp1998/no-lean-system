@@ -53,8 +53,8 @@ void main() {
   );
 
   test('state version 18, backup format 13', () {
-    expect(RecoveryController.stateVersion, 20);
-    expect(BackupService.currentBackupVersion, 15);
+    expect(RecoveryController.stateVersion, 21);
+    expect(BackupService.currentBackupVersion, 16);
   });
 
   test(
@@ -80,7 +80,7 @@ void main() {
       expect(c.reflectionSettings.tone, ReflectionTone.brutal);
       await addNightly(c);
       final saved = jsonDecode(store.value!) as Map<String, dynamic>;
-      expect(saved['stateVersion'], 20);
+      expect(saved['stateVersion'], 21);
       expect(saved['someFutureKey'], {'kept': true});
       expect(
         jsonEncode(saved['reflection']),

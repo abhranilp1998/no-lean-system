@@ -229,8 +229,8 @@ void main() {
 
   test('state and backup versions are unchanged by this feature', () {
     // No version bump: older builds keep reading what this build writes.
-    expect(RecoveryController.stateVersion, 20);
-    expect(BackupService.currentBackupVersion, 15);
+    expect(RecoveryController.stateVersion, 21);
+    expect(BackupService.currentBackupVersion, 16);
     expect(
       RecoveryEventType.values.map((t) => t.name),
       isNot(contains('slipReview')),

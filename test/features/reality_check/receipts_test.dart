@@ -528,7 +528,7 @@ void main() {
         await again.load();
         expect(again.realityCheck.receipts, isFalse);
         final saved = jsonDecode(store.value!) as Map<String, dynamic>;
-        expect(saved['stateVersion'], 20);
+        expect(saved['stateVersion'], 21);
         expect(saved['events'], hasLength(5));
       },
     );
@@ -542,7 +542,7 @@ void main() {
           preferences: const {},
           realityCheck: const RealityCheckState(receipts: false),
         );
-        expect(payload['version'], 15);
+        expect(payload['version'], 16);
         final preview = service.validateBackupJson(jsonEncode(payload));
         expect(preview.realityCheck!.receipts, isFalse);
         final older = service.validateBackupJson(

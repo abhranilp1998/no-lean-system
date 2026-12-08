@@ -87,7 +87,7 @@ void main() {
     );
     expect(controller.positionNotification, isTrue);
     // The key itself needed no bump; v14 is the notes'.
-    expect(RecoveryController.stateVersion, 20);
+    expect(RecoveryController.stateVersion, 21);
 
     await controller.setPositionNotification(false);
     final saved = jsonDecode(store.value!) as Map;

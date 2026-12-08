@@ -64,6 +64,7 @@ import '../../dates/domain/high_risk_dates.dart'
     as high_risk_dates
     show upcomingHighRiskDates;
 import '../../zones/services/zone_entry_inbox.dart';
+import '../../taper/domain/taper_plan.dart';
 import '../../reality_check/domain/actionable_notices.dart';
 import '../../reality_check/domain/reality_check_state.dart';
 import '../../reality_check/domain/reality_facts.dart';
@@ -245,7 +246,11 @@ class RecoveryController extends ChangeNotifier {
   /// notes, fix-your-life data; sealed while a PIN is set). v2–v18 states
   /// load with an empty reflection state; nothing else changes.
   /// v20 adds the optional evening alert preference under realityCheck.
-  static const stateVersion = 20;
+  /// v21 adds `taper` (self-taper plans and daily check-ins). Loading never
+  /// trusts the number alone: `taper` is read whenever it is present, and
+  /// v2–v20 states (including beta.2's v19 and beta.4's v20) load with no
+  /// taper and keep everything else.
+  static const stateVersion = 21;
 
   /// Brutal self-reflection state (v19+).
   final ReflectionKeeper reflection;
@@ -604,6 +609,9 @@ class RecoveryController extends ChangeNotifier {
   Set<String> lockedNoteIds = {};
   CompanionState companion = const CompanionState();
 
+  /// Self-taper plans and check-ins (state v18).
+  TaperState taper = const TaperState();
+
   /// Reality-check facts: prefs, rotation, optional weights (state v18).
   RealityCheckState realityCheck = const RealityCheckState();
 
@@ -785,6 +793,7 @@ class RecoveryController extends ChangeNotifier {
       ifThenPlans = IfThenPlan.decodeList(map['ifThenPlans']);
       await _refreshLockedNotes();
       companion = CompanionState.fromJson(map['companion']);
+      taper = TaperState.fromJson(map['taper']);
       realityCheck = RealityCheckState.fromJson(map['realityCheck']);
       try {
         await reflection.load(map['reflection'], seal: requirePinAfterRelapse);
@@ -825,6 +834,7 @@ class RecoveryController extends ChangeNotifier {
       unawaited(_syncWeeklyRecap());
       unawaited(_syncReflectionNotifications());
       unawaited(_syncGeofences());
+      unawaited(_syncTaperReminder());
       unawaited(_syncRealityNotices());
     } catch (_) {
       isLoaded = false;
@@ -1202,6 +1212,7 @@ class RecoveryController extends ChangeNotifier {
     if (ifThenPlans.isNotEmpty)
       'ifThenPlans': ifThenPlans.map((p) => p.toJson()).toList(),
     'companion': companion.toJson(),
+    'taper': taper.toJson(),
     'realityCheck': realityCheck.toJson(),
     'reflection': reflection.persisted,
     'zoneMonitoring': zoneMonitoring,
@@ -1240,6 +1251,7 @@ class RecoveryController extends ChangeNotifier {
     futureLetters = _decodeLetters(map['futureLetters']);
     ifThenPlans = IfThenPlan.decodeList(map['ifThenPlans']);
     companion = CompanionState.fromJson(map['companion']);
+    taper = TaperState.fromJson(map['taper']);
     realityCheck = RealityCheckState.fromJson(map['realityCheck']);
     reflection.restore(map['reflection']);
     relapseCooldownUntil = DateTime.tryParse(
@@ -1809,6 +1821,7 @@ class RecoveryController extends ChangeNotifier {
     List<FutureLetter> importedLetters = const [],
     List<RecoveryEvent> importedHidden = const [],
     CompanionState? importedCompanion,
+    TaperState? importedTaper,
     RealityCheckState? importedRealityCheck,
     Object? importedReflection,
     Map<String, dynamic>? preferences,
@@ -1863,6 +1876,10 @@ class RecoveryController extends ChangeNotifier {
         }
         if (importedRealityCheck != null) {
           realityCheck = realityCheck.mergeImported(importedRealityCheck);
+        }
+        if (importedTaper != null && !importedTaper.isEmpty) {
+          taper = taper.mergeImported(importedTaper);
+          unawaited(_syncTaperReminder());
         }
         if (importedReflection != null) {
           await reflection.mergeImported(
@@ -3266,6 +3283,124 @@ class RecoveryController extends ChangeNotifier {
   ) => _transaction(() async {
     companion = change(companion);
   });
+
+  /// Starts a self taper. Lean only: benzos are never self-tapered.
+  Future<TaperPlan> startTaper({
+    required double startMl,
+    required TaperPace pace,
+  }) async {
+    final plan = TaperPlan.start(
+      id: const Uuid().v4(),
+      startMl: startMl,
+      pace: pace,
+      now: _now(),
+    );
+    await _transaction(() => taper = taper.withPlan(plan));
+    unawaited(_syncTaperReminder());
+    return plan;
+  }
+
+  Future<void> _updateActiveTaper(
+    TaperPlan Function(TaperPlan plan) change,
+  ) async {
+    await _transaction(() {
+      final active = taper.active;
+      if (active == null) throw StateError('No taper is running.');
+      taper = taper.withPlan(change(active));
+    });
+    unawaited(_syncTaperReminder());
+  }
+
+  /// Stays longer on the current step. Always allowed.
+  Future<void> holdTaper() => _updateActiveTaper((p) => p.hold(_now()));
+
+  /// Moves one step down, only when he says he is ready.
+  Future<void> taperStepDown() => _updateActiveTaper((p) => p.stepDown(_now()));
+
+  /// Restarts the schedule from what he really takes (never above the
+  /// original start).
+  Future<void> replanTaper(double realMl, {String reason = 'manual'}) =>
+      _updateActiveTaper((p) => p.replan(realMl, _now(), reason: reason));
+
+  Future<void> changeTaperPace(TaperPace pace) =>
+      _updateActiveTaper((p) => p.changePace(pace, _now()));
+
+  Future<void> stopTaper() => _updateActiveTaper((p) => p.stop(_now()));
+
+  Future<void> setTaperReminder({bool? on, int? minutes}) => _updateActiveTaper(
+    (p) =>
+        p.copyWith(reminderOn: on, reminderMinutes: minutes, updatedAt: _now()),
+  );
+
+  /// Saves today's taper check-in. When [logAsUse] is on and he took more
+  /// lean today than is already in history, the difference is logged as a
+  /// normal lean use (source `taper`) at [takenAt]: taper doses are use, not
+  /// clean time. That uses the protected relapse flow, so the same PIN,
+  /// timer and milestone rules apply. Nothing is saved unless that succeeds.
+  Future<ProtectedActionResult> recordTaperCheckIn({
+    required double takenMl,
+    required int symptoms,
+    required int sleep,
+    required int mood,
+    bool logAsUse = true,
+    DateTime? takenAt,
+    String? pin,
+    bool tryBiometrics = true,
+  }) async {
+    final active = taper.active;
+    if (active == null) throw StateError('No taper is running.');
+    if (!takenMl.isFinite || takenMl < 0 || takenMl > maxDoseMl) {
+      throw ArgumentError('Enter how much you took today (0 if none).');
+    }
+    final now = _now();
+    final at = takenAt ?? now;
+    final extra = takenMl - loggedLeanMlOn(events, at);
+    var logged = false;
+    if (logAsUse && extra > .5) {
+      final result = await recordRelapse(
+        pin: pin,
+        tryBiometrics: tryBiometrics,
+        source: 'taper',
+        extraMetadata: {'taperPlanId': active.id},
+        entries: [
+          RelapseLogEntry(
+            occurredAt: at,
+            type: RelapseType.fullLean,
+            note: 'Taper dose (daily check-in)',
+            attemptedSos: false,
+            quantity: '${formatAmount(extra)} ml',
+            dose: DoseAmount.entered(extra, DoseUnit.ml, bottleMl: bottleMl),
+          ),
+        ],
+      );
+      if (result != ProtectedActionResult.completed) return result;
+      logged = true;
+    }
+    final previous = active.checkInFor(at);
+    await _updateActiveTaper(
+      (p) => p.recordCheckIn(
+        TaperCheckIn(
+          day: taperDayKey(at),
+          takenMl: takenMl,
+          targetMl: p.targetMl,
+          symptoms: symptoms.clamp(0, 4),
+          sleep: sleep.clamp(0, 2),
+          mood: mood.clamp(0, 2),
+          recordedAt: now,
+          loggedAsUse: logged || (previous?.loggedAsUse ?? false),
+        ),
+      ),
+    );
+    return ProtectedActionResult.completed;
+  }
+
+  Future<void> _syncTaperReminder() async {
+    try {
+      await NotificationService.instance.syncTaperReminder(taper.active);
+    } catch (_) {
+      /* Notifications never block local history. */
+    }
+  }
 
   /// Clean-hours ever reached (best streak or current): milestones below
   /// this stay earned after a slip.

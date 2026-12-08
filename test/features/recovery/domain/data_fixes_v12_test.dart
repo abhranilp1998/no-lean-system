@@ -334,6 +334,6 @@ void main() {
     expect(r.metadata['relapseType'], 'fullLean');
     expect(r.metadata['amountMl'], 120.0);
     final saved = jsonDecode(store.value!) as Map<String, dynamic>;
-    expect(saved['stateVersion'], 20);
+    expect(saved['stateVersion'], RecoveryController.stateVersion);
   });
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../features/taper/presentation/taper_screen.dart';
 import '../features/recovery/domain/use_check.dart';
 import '../features/zones/domain/zone_use_check.dart';
 import '../features/zones/presentation/zone_use_check_card.dart';
@@ -747,6 +748,8 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
       } else {
         unawaited(ReflectionHubScreen.open(context, ref));
       }
+    } else if (actionId == NotificationService.taperOpenAction) {
+      unawaited(TaperScreen.open(context));
     } else if (actionId == 'action_safe') {
       unawaited(_checkIn());
     } else if (actionId == 'action_recheck') {

@@ -195,7 +195,7 @@ void main() {
       expect(again.realityCheck.friendLines, isFalse);
       expect(again.realityCheck.homeTurn, 1);
       final saved = jsonDecode(store.value!) as Map<String, dynamic>;
-      expect(saved['stateVersion'], 20);
+      expect(saved['stateVersion'], 21);
     },
   );
 }

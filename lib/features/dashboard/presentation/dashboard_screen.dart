@@ -31,6 +31,7 @@ import '../../recovery/application/recovery_provider.dart';
 import 'dashboard_dialogs.dart';
 import '../../withdrawal/presentation/withdrawal_guide_screen.dart';
 import '../../recovery/presentation/relapse_cooldown_screen.dart';
+import '../../taper/presentation/taper_progress_card.dart';
 import 'widgets/animated_counter.dart';
 import '../../reflection/presentation/reflection_dashboard_card.dart';
 import 'widgets/dashboard_notice_center.dart';
@@ -330,6 +331,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             color: cyan,
             onTap: () => WithdrawalGuideScreen.open(context),
           ),
+          const SizedBox(height: 10),
+          const TaperProgressCard(),
           const SizedBox(height: 10),
           ActionTile(
             icon: Icons.handshake_outlined,

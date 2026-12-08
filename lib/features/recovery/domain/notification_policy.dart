@@ -37,6 +37,9 @@ enum NotificationKind {
 
   /// Nightly reflection and the user's own alerts. Non-critical.
   reflection,
+
+  /// Daily self-taper check-in reminder. Non-critical: muted in quiet hours.
+  taperCheckIn,
 }
 
 extension NotificationKindPolicy on NotificationKind {
@@ -44,6 +47,7 @@ extension NotificationKindPolicy on NotificationKind {
     NotificationKind.riskWindow || NotificationKind.dangerZone => true,
     NotificationKind.codeTimer ||
     NotificationKind.cravingCheck ||
+    NotificationKind.taperCheckIn => false,
     NotificationKind.logReminder ||
     NotificationKind.swapWatch ||
     NotificationKind.cravingPeak ||

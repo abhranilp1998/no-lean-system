@@ -277,7 +277,7 @@ void main() {
         expect(c.dailySpend, 250);
         expect(c.events.where((e) => e.id == 'a'), hasLength(1));
         final saved = jsonDecode(store.value!) as Map<String, dynamic>;
-        expect(saved['stateVersion'], 20);
+        expect(saved['stateVersion'], 21);
         expect(saved['futureUnknownKey'], {'keep': true});
         expect(saved['realityCheck'], isA<Map>());
       },
@@ -323,7 +323,7 @@ void main() {
         preferences: const {},
         realityCheck: rc,
       );
-      expect(payload['version'], 15);
+      expect(payload['version'], 16);
       final preview = service.validateBackupJson(jsonEncode(payload));
       expect(preview.realityCheck!.weights.single.id, 'w1');
       final old = service.validateBackupJson(

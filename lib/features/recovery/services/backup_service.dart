@@ -9,6 +9,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../companion/domain/companion_state.dart';
 import '../../reality_check/domain/reality_check_state.dart';
+import '../../taper/domain/taper_plan.dart';
 import '../../../core/services/feedback_preferences.dart';
 import '../../dashboard/domain/dashboard_notice_style.dart';
 import '../application/recovery_controller.dart';
@@ -37,6 +38,7 @@ class BackupPreview {
     this.letters = const [],
     this.withdrawal,
     this.companion,
+    this.taper,
     this.realityCheck,
     this.hiddenDuplicates = const [],
     this.feedbackNotes,
@@ -75,6 +77,10 @@ class BackupPreview {
   /// Reality-check prefs and optional weight log (backup format 13+).
   /// Weights merge by id on import; older backups have none.
   final RealityCheckState? realityCheck;
+
+  /// Self-taper plans and check-ins (backup format 16+). Merged on import;
+  /// older backups have none.
+  final TaperState? taper;
 
   bool get hasPreferences => preferences != null && preferences!.isNotEmpty;
 }
@@ -182,7 +188,10 @@ class BackupService {
   /// friend notes and fix-your-life data; sealed with the PIN when one was
   /// set). Formats 1–13 import with none and lose nothing.
   /// Format 15 adds the optional evening alert under realityCheck.
-  static const int currentBackupVersion = 15;
+  /// Format 16 adds `taper` (self-taper plans and check-ins). It is read
+  /// whenever present, whatever the number says; formats 1–15 import with
+  /// no taper and lose nothing.
+  static const int currentBackupVersion = 16;
   static const int maxBackupBytes = 5 * 1024 * 1024;
   static const int maxEventCount = 50000;
 
@@ -194,6 +203,7 @@ class BackupService {
     List<FutureLetter> letters = const [],
     Map<String, Object>? withdrawal,
     CompanionState? companion,
+    TaperState? taper,
     RealityCheckState? realityCheck,
     List<RecoveryEvent> hiddenDuplicates = const [],
     Object? feedbackNotes,
@@ -208,6 +218,7 @@ class BackupService {
           letters: letters,
           withdrawal: withdrawal,
           companion: companion,
+          taper: taper,
           realityCheck: realityCheck,
           hiddenDuplicates: hiddenDuplicates,
           feedbackNotes: feedbackNotes,
@@ -228,6 +239,7 @@ class BackupService {
     List<FutureLetter> letters = const [],
     Map<String, Object>? withdrawal,
     CompanionState? companion,
+    TaperState? taper,
     List<RecoveryEvent> hiddenDuplicates = const [],
     RealityCheckState? realityCheck,
     Object? feedbackNotes,
@@ -241,6 +253,7 @@ class BackupService {
       letters: letters,
       withdrawal: withdrawal,
       companion: companion,
+      taper: taper,
       realityCheck: realityCheck,
       hiddenDuplicates: hiddenDuplicates,
       feedbackNotes: feedbackNotes,
@@ -318,6 +331,7 @@ class BackupService {
     List<FutureLetter> letters = const [],
     Map<String, Object>? withdrawal,
     CompanionState? companion,
+    TaperState? taper,
     RealityCheckState? realityCheck,
     List<RecoveryEvent> hiddenDuplicates = const [],
     Object? feedbackNotes,
@@ -333,6 +347,7 @@ class BackupService {
       'excludedSecureData': const ['relapsePin', 'trustedContact'],
       'withdrawal': ?withdrawal,
       if (companion != null) 'companion': companion.toJson(),
+      if (taper != null && !taper.isEmpty) 'taper': taper.toJson(),
       if (realityCheck != null) 'realityCheck': realityCheck.toJson(),
       if (hiddenDuplicates.isNotEmpty)
         'hiddenDuplicates': hiddenDuplicates.map((e) => e.toJson()).toList(),
@@ -640,6 +655,7 @@ class BackupService {
           if (map['futureLetters'] != null)
             'futureLetters': map['futureLetters'],
           if (map['companion'] != null) 'companion': map['companion'],
+          if (map['taper'] != null) 'taper': map['taper'],
           if (map['realityCheck'] != null) 'realityCheck': map['realityCheck'],
           if (map['reflection'] is Map) 'reflection': map['reflection'],
           if (map['hiddenDuplicates'] != null)
@@ -735,6 +751,7 @@ class BackupService {
         companion: map['companion'] is Map
             ? CompanionState.fromJson(map['companion'])
             : null,
+        taper: map['taper'] is Map ? TaperState.fromJson(map['taper']) : null,
         realityCheck: map['realityCheck'] is Map
             ? RealityCheckState.fromJson(map['realityCheck'])
             : null,
