@@ -231,6 +231,18 @@ class _TellState extends ConsumerState<TellMeAnythingCard> {
           onPressed: _saveMyNote,
           child: const Text('SAVE TO MY NOTES'),
         ),
+      if (r.kind == TellKind.other)
+        _action(
+          'tell-save-feedback',
+          'KEEP FOR AP',
+          Icons.feedback_outlined,
+          () async {
+            await ref.read(feedbackStoreProvider).add(_said);
+            if (mounted) {
+              setState(() => _result = const TellResult(TellKind.feedback));
+            }
+          },
+        ),
     ],
   };
 

@@ -46,6 +46,8 @@ class EveningCheckInReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        /** Same neutral body as neutralNotificationText in notification_policy.dart. */
+        private const val PRIVATE_BODY = "Open the app when you have a moment."
         private const val DELIVER = "com.nolean.no_lean.EVENING_CHECK_IN"
         private const val CHANNEL = "reality_evening_v1"
         private const val ALARM_ID = 847
@@ -186,10 +188,22 @@ class EveningCheckInReceiver : BroadcastReceiver() {
 
         private fun quietNow(quiet: JSONObject?, now: ZonedDateTime): Boolean {
             if (quiet == null) return false
-            val minute = now.hour * 60 + now.minute
-            val start = quiet.getInt("startMinutes")
-            val end = quiet.getInt("endMinutes")
-            return if (start < end) minute in start..end else minute >= start || minute <= end
+            return inQuietMinutes(
+                quiet.getInt("startMinutes"),
+                quiet.getInt("endMinutes"),
+                now.hour * 60 + now.minute,
+            )
+        }
+
+        /**
+         * Same rule as NotificationPrefs.inQuietHours in notification_policy.dart:
+         * start inclusive, end exclusive, start == end means all day.
+         */
+        @JvmStatic
+        internal fun inQuietMinutes(start: Int, end: Int, minute: Int): Boolean = when {
+            start == end -> true
+            start < end -> minute >= start && minute < end
+            else -> minute >= start || minute < end
         }
 
         // The regular check-in's button can record an answer before Flutter loads.
@@ -230,13 +244,16 @@ class EveningCheckInReceiver : BroadcastReceiver() {
                 @Suppress("DEPRECATION")
                 Notification.Builder(context)
             }
-            val title = when (candidate.kind) {
-                Kind.EVENING -> if (privateCopy) "Check-in due now" else "Same hour. Make a different move."
-                Kind.URGE -> if (privateCopy) "Follow-up due now" else "The urge still needs an answer"
-                Kind.DAILY -> if (privateCopy) "Today’s prompt is ready" else "Face today’s record"
+            val title = if (privateCopy) PrivateNotifications.REMINDER else when (candidate.kind) {
+                Kind.EVENING -> "Same hour. Make a different move."
+                Kind.URGE -> "The urge still needs an answer"
+                Kind.DAILY -> "Face today’s record"
             }
+            // Private mode stays fully neutral: same "Reminder" title and body
+            // as every other private notification (notification_policy.dart).
+            val body = if (privateCopy) PRIVATE_BODY else candidate.body
             val label = when (candidate.kind) {
-                Kind.EVENING, Kind.URGE -> if (privateCopy) "Answer" else
+                Kind.EVENING, Kind.URGE -> if (privateCopy) "Open" else
                     if (candidate.kind == Kind.URGE) "Rate it now" else "Check in"
                 Kind.DAILY -> "Open"
             }
@@ -250,8 +267,8 @@ class EveningCheckInReceiver : BroadcastReceiver() {
             )
             manager.notify(candidate.kind.id, builder.setSmallIcon(R.drawable.ic_stat_no_lean)
                 .setContentTitle(title)
-                .setContentText(candidate.body)
-                .setStyle(Notification.BigTextStyle().bigText(candidate.body))
+                .setContentText(body)
+                .setStyle(Notification.BigTextStyle().bigText(body))
                 .setVisibility(if (privateCopy) Notification.VISIBILITY_PUBLIC else Notification.VISIBILITY_PRIVATE)
                 .setContentIntent(open)
                 .addAction(Notification.Action.Builder(R.drawable.ic_stat_no_lean, label, open).build())

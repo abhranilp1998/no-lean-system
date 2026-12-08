@@ -81,7 +81,7 @@ void main() {
       isTrue,
     );
     expect(
-      find.textContaining('Time-sensitive prompts say what to do'),
+      find.textContaining('Every alert says "Reminder"'),
       findsOneWidget,
     );
   });

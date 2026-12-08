@@ -65,7 +65,7 @@ class NotificationText {
 /// names the substance, recovery, cravings, SOS or places.
 const neutralNotificationText = NotificationText(
   title: 'Reminder',
-  body: 'Open the app to see what’s due.',
+  body: 'Open the app when you have a moment.',
 );
 
 /// User notification preferences.
@@ -85,8 +85,22 @@ class NotificationPrefs {
   final RiskWindow quietHours;
   final bool hideSensitive;
 
+  /// Start minute inclusive, end minute exclusive (22:00-07:00 is quiet up to
+  /// 06:59 and loud again at 07:00); start == end means all day. The native
+  /// EveningCheckInReceiver.inQuietMinutes uses the same rule.
   bool inQuietHours(DateTime at) =>
-      quietHoursEnabled && quietHours.contains(at);
+      quietHoursEnabled &&
+      quietMinute(
+        quietHours.startMinutes,
+        quietHours.endMinutes,
+        at.hour * 60 + at.minute,
+      );
+
+  static bool quietMinute(int start, int end, int minute) {
+    if (start == end) return true;
+    if (start < end) return minute >= start && minute < end;
+    return minute >= start || minute < end;
+  }
 
   /// Critical kinds always pass; everything else is muted in quiet hours.
   bool allows(NotificationKind kind, DateTime at) =>

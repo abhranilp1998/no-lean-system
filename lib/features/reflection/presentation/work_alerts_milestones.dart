@@ -189,7 +189,7 @@ class CustomAlertsScreen extends ConsumerWidget {
       children: [
         Text(
           hidden
-              ? 'Private notification wording is on: these post as "Reminder — Open the app to see what’s due." Your text shows only inside the app.'
+              ? 'Private notification wording is on: these post as "Reminder — Open the app when you have a moment." Your text shows only inside the app.'
               : 'Your words, your times. Write what you need to hear, not what sounds nice.',
           style: const TextStyle(color: muted, height: 1.4),
         ),

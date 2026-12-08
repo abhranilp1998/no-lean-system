@@ -172,41 +172,36 @@ void main() {
       expect(find(r, ReceiptKind.zoneToUse)!.text, contains('Corner Shop'));
     });
 
-    test(
-      'notification text: substance-free, no quotes, no places, no numbers to call',
-      () {
-        final r = computeReceipts(
-          events: heavy(),
-          now: d(11, 15, 12, 0),
-          spent30: 4200,
-          spentTotal: 9900,
-        );
-        final sendable = notifiableReceipts(r);
-        expect(sendable.length, greaterThanOrEqualTo(8));
-        for (final x in sendable) {
-          expect(
-            substance.hasMatch(x.notifyText!),
-            isFalse,
-            reason: x.notifyText,
-          );
-          expect(x.notifyText, isNot(contains('"')));
-          expect(x.notifyText, isNot(contains('Corner Shop')));
-          expect(x.notifyText, isNot(contains('After Work')));
-        }
+    test('notification text: substance-free, no quotes, no places, no numbers to call', () {
+      final r = computeReceipts(
+        events: heavy(),
+        now: d(11, 15, 12, 0),
+        spent30: 4200,
+        spentTotal: 9900,
+      );
+      final sendable = notifiableReceipts(r);
+      expect(sendable.length, greaterThanOrEqualTo(8));
+      for (final x in sendable) {
         expect(
-          r.where(
-            (x) => x.kind == ReceiptKind.ownWords && x.notifyText != null,
-          ),
-          isEmpty,
+          substance.hasMatch(x.notifyText!),
+          isFalse,
+          reason: x.notifyText,
         );
-        for (final x in r) {
-          for (final t in [x.text, x.notifyText ?? '', x.afterLogText ?? '']) {
-            expect(phone.hasMatch(t), isFalse, reason: t);
-            expect(helpline.hasMatch(t), isFalse, reason: t);
-          }
+        expect(x.notifyText, isNot(contains('"')));
+        expect(x.notifyText, isNot(contains('Corner Shop')));
+        expect(x.notifyText, isNot(contains('After Work')));
+      }
+      expect(
+        r.where((x) => x.kind == ReceiptKind.ownWords && x.notifyText != null),
+        isEmpty,
+      );
+      for (final x in r) {
+        for (final t in [x.text, x.notifyText ?? '', x.afterLogText ?? '']) {
+          expect(phone.hasMatch(t), isFalse, reason: t);
+          expect(helpline.hasMatch(t), isFalse, reason: t);
         }
-      },
-    );
+      }
+    });
 
     test('after-log wording is factual: no quotes, no taunts', () {
       final r = afterLogReceipts(
@@ -277,7 +272,10 @@ void main() {
         final r = computeReceipts(events: events, now: d(11, 6, 9));
         expect(find(r, ReceiptKind.ownWords), isNull);
         expect(quotableNote('I am done wasting my evenings'), isTrue);
-        expect(quotableNote('muscle memory to get down at the stop'), isFalse);
+        expect(
+          quotableNote('my legs just walked me to the usual corner'),
+          isFalse,
+        );
       },
     );
 
@@ -353,10 +351,8 @@ void main() {
       );
       expect(again.receipts, isFalse);
       expect(
-        RealityCheckState.fromJson({
-          'receiptSeen': 'bad',
-          'receiptCycle': -3,
-        }).receiptSeen,
+        RealityCheckState.fromJson({'receiptSeen': 'bad', 'receiptCycle': -3})
+            .receiptSeen,
         isEmpty,
       );
     });

@@ -57,9 +57,8 @@ class NotificationService {
   Future<void> _initialize({required bool requestPermission}) async {
     if (!_initialized) {
       try {
-        final zone = await const MethodChannel(
-          'no_lean/timezone',
-        ).invokeMethod<String>('get');
+        final zone = await const MethodChannel('no_lean/timezone')
+            .invokeMethod<String>('get');
         if (zone != null) {
           tz.setLocalLocation(tz.getLocation(zone));
         }
@@ -448,9 +447,7 @@ class NotificationService {
                 'start': day.startMinute,
                 'end': day.endMinute,
                 'since': day.checkInSince,
-                'body': private
-                    ? 'Tap to answer before the window closes.'
-                    : day.body,
+                'body': private ? neutralNotificationText.body : day.body,
               },
         ],
         'daily': [
@@ -458,9 +455,7 @@ class NotificationService {
             {
               'date': localNoticeDate(notice.at),
               'start': notice.at.hour * 60 + notice.at.minute,
-              'body': private
-                  ? 'Your scheduled prompt is ready. Open it now.'
-                  : notice.body,
+              'body': private ? neutralNotificationText.body : notice.body,
             },
         ],
         if (urge != null)
@@ -474,9 +469,8 @@ class NotificationService {
                 : urge.body,
           },
       });
-      await const MethodChannel(
-        'no_lean/evening_check_in',
-      ).invokeMethod<void>('replace', plan);
+      await const MethodChannel('no_lean/evening_check_in')
+          .invokeMethod<void>('replace', plan);
     } catch (_) {
       // Notifications are optional and must not block saving recovery logs.
     }
@@ -818,8 +812,7 @@ class NotificationService {
           android: AndroidNotificationDetails(
             'swap_watch_v1',
             'NO LEAN check-ins',
-            channelDescription:
-                'A quiet heads-up when something in the last two weeks is worth a look',
+            channelDescription: 'A quiet heads-up when something in the last two weeks is worth a look',
             importance: Importance.defaultImportance,
             priority: Priority.defaultPriority,
             visibility: lockScreenVisibility,
@@ -997,12 +990,7 @@ class NotificationService {
           minuteOfDay % 60,
         );
         if (!prefs.allows(NotificationKind.reflection, probe)) return;
-        final text = prefs.hideSensitive
-            ? const NotificationText(
-                title: 'Review due now',
-                body: 'Tap to answer your scheduled prompt.',
-              )
-            : NotificationText(title: title, body: body);
+        final text = prefs.textFor(title, body);
         final mode = await scheduleWithExactFallback(
           exactAllowed: exactAllowed,
           schedule: (mode) => _plugin.zonedSchedule(

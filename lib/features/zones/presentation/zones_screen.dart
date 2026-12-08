@@ -3,8 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/services/app_notice.dart';
+import '../../../core/services/save_action.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../../core/widgets/status_pill.dart';
@@ -14,6 +16,7 @@ import '../../recovery/presentation/relapse_auth_dialog.dart';
 import '../domain/danger_zone.dart';
 import '../domain/zone_presence.dart';
 import '../services/location_service.dart';
+import '../services/map_tiles.dart';
 import 'map_style.dart';
 import 'offline_grid_layer.dart';
 import 'zone_map_markers.dart';
@@ -38,6 +41,8 @@ class _ZonesScreenState extends ConsumerState<ZonesScreen> {
   final _map = MapController();
   LocationFix? _me;
   bool _locating = false;
+  bool _tilesFailing = false;
+  bool _tilesOkScheduled = false;
 
   @override
   void initState() {
@@ -47,6 +52,24 @@ class _ZonesScreenState extends ConsumerState<ZonesScreen> {
         if (mounted) _locate();
       });
     }
+  }
+
+  void _onTileError(TileImage tile, Object error, StackTrace? stackTrace) {
+    if (!_tilesFailing && mounted) setState(() => _tilesFailing = true);
+  }
+
+  Widget _tileBuilder(BuildContext context, Widget tile, TileImage image) {
+    if (_tilesFailing &&
+        !_tilesOkScheduled &&
+        image.loadFinishedAt != null &&
+        !image.loadError) {
+      _tilesOkScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _tilesOkScheduled = false;
+        if (mounted) setState(() => _tilesFailing = false);
+      });
+    }
+    return neonTileBuilder(context, tile, image);
   }
 
   void _zoomBy(double delta) {
@@ -70,6 +93,17 @@ class _ZonesScreenState extends ConsumerState<ZonesScreen> {
         maxZoom: 16,
       ),
     );
+  }
+
+  Future<void> _openOsmCopyright() async {
+    try {
+      await launchUrl(
+        Uri.parse(osmCopyrightUrl),
+        mode: LaunchMode.externalApplication,
+      );
+    } catch (_) {
+      // Attribution stays visible even if no browser is available.
+    }
   }
 
   LatLng get _initialCenter {
@@ -260,8 +294,20 @@ class _ZonesScreenState extends ConsumerState<ZonesScreen> {
   @override
   Widget build(BuildContext context) {
     final recovery = ref.watch(recoveryProvider);
+    // With street tiles off the provider is never created: no network at all.
+    final tiles = recovery.streetTiles
+        ? ref.watch(mapTileProviderProvider).valueOrNull
+        : null;
     final zones = recovery.zones;
     final me = _me;
+    final mapMode = !recovery.streetTiles
+        ? MapMode.tilesOff
+        : tiles == null
+        ? MapMode.grid
+        : _tilesFailing
+        ? MapMode.fallback
+        : MapMode.street;
+
     return Scaffold(
       appBar: AppBar(
         actions: [
@@ -330,6 +376,24 @@ class _ZonesScreenState extends ConsumerState<ZonesScreen> {
                         ),
                         children: [
                           const OfflineGridLayer(showScaleBar: false),
+                          if (tiles != null)
+                            TileLayer(
+                              key: const ValueKey('osm-tiles'),
+                              urlTemplate: osmTileUrl,
+                              userAgentPackageName: mapUserAgentPackage,
+                              maxNativeZoom: osmMaxNativeZoom,
+                              tileProvider: tiles,
+                              tileBuilder: _tileBuilder,
+                              errorTileCallback: _onTileError,
+                              evictErrorTileStrategy: EvictErrorTileStrategy
+                                  .notVisibleRespectMargin,
+                            ),
+                          if (tiles != null)
+                            const OfflineGridLayer(
+                              background: false,
+                              showScaleBar: false,
+                              lineOpacity: .45,
+                            ),
                           CircleLayer(
                             circles: [
                               for (final zone in zones)
@@ -371,13 +435,15 @@ class _ZonesScreenState extends ConsumerState<ZonesScreen> {
                             background: false,
                             lineOpacity: 0,
                           ),
+                          if (tiles != null)
+                            OsmAttribution(onTap: _openOsmCopyright),
                         ],
                       ),
                       const Positioned.fill(child: MapHudFrame()),
                       Positioned(
                         left: 12,
                         top: 12,
-                        child: const MapStatusChip(),
+                        child: MapStatusChip(mode: mapMode),
                       ),
                       Positioned(
                         right: 10,
@@ -396,6 +462,23 @@ class _ZonesScreenState extends ConsumerState<ZonesScreen> {
                               icon: Icons.remove,
                               tooltip: 'Zoom out',
                               onPressed: () => _zoomBy(-1),
+                            ),
+                            const SizedBox(height: 6),
+                            MapControlButton(
+                              key: const ValueKey('map-tiles-toggle'),
+                              icon: recovery.streetTiles
+                                  ? Icons.public
+                                  : Icons.public_off,
+                              tooltip: recovery.streetTiles
+                                  ? 'Turn street tiles off'
+                                  : 'Turn street tiles on',
+                              color: recovery.streetTiles ? cyan : toxic,
+                              onPressed: () => saveAction(
+                                context,
+                                () => ref
+                                    .read(recoveryProvider)
+                                    .setStreetTiles(!recovery.streetTiles),
+                              ),
                             ),
                             const SizedBox(height: 6),
                             MapControlButton(

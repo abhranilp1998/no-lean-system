@@ -346,7 +346,7 @@ void main() {
       hideSensitive: true,
     ).textFor(swapWatchNotificationTitle, swapWatchNotificationBody);
     expect(hidden.title, 'Reminder');
-    expect(hidden.body, 'Open the app to see what’s due.');
+    expect(hidden.body, 'Open the app when you have a moment.');
     expect(swapWatchNotificationTitle.toLowerCase(), isNot(contains('lean')));
     expect(swapWatchNotificationBody.toLowerCase(), isNot(contains('alcohol')));
   });

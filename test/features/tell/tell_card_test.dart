@@ -79,13 +79,25 @@ void main() {
     await say(t, 'Same as always, I dunno');
     expect(find.byKey(const ValueKey('tell-log-craving')), findsOneWidget);
     expect(find.byKey(const ValueKey('tell-log-relapse')), findsOneWidget);
+    // Ordinary replies keep the KEEP FOR AP button.
+    final keep = find.byKey(const ValueKey('tell-save-feedback'));
+    expect(keep, findsOneWidget);
+    expect(find.text('KEEP FOR AP'), findsOneWidget);
+    await t.ensureVisible(keep);
+    await t.tap(keep);
+    await t.pumpAndSettle();
+    expect(find.textContaining('Saved for AP'), findsOneWidget);
+    expect(
+      (await FeedbackStore().load()).single.text,
+      'Same as always, I dunno',
+    );
     expect(recovery.events, isEmpty);
     await say(t, 'I am craving pizza after work');
     expect(queued, hasLength(1));
     await say(t, 'the notification button is broken');
     expect(find.textContaining('Saved for AP'), findsOneWidget);
     final notes = await FeedbackStore().load();
-    expect(notes.single.text, 'the notification button is broken');
-    expect(notes.single.at.isUtc, isTrue);
+    expect(notes.last.text, 'the notification button is broken');
+    expect(notes.last.at.isUtc, isTrue);
   });
 }

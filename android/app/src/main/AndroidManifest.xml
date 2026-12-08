@@ -18,8 +18,9 @@
     <!-- Lets the danger-zone alert request a full-screen intent. Android 14+
          only honours it when the user/Play allows; otherwise heads-up. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
-    <!-- Keep release builds offline even if a dependency declares Internet. -->
-    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <!-- Optional OpenStreetMap street tiles on the danger-zone map. Everything
+         else, including zones and alerts, works without network. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <!-- App lock for other apps (opt-in, behind the in-app disclosure page).
          Usage access is granted by the user on the system "Usage access"
          screen; it is a protected permission and needs a Play Console

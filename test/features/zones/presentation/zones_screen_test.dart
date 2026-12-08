@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_map/flutter_map.dart';
@@ -9,6 +11,7 @@ import 'package:no_lean/features/recovery/application/recovery_provider.dart';
 import 'package:no_lean/features/zones/domain/zone_presence.dart';
 import 'package:no_lean/features/zones/presentation/zones_screen.dart';
 import 'package:no_lean/features/zones/services/location_service.dart';
+import 'package:no_lean/features/zones/services/map_tiles.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../support/fake_location.dart';
@@ -32,8 +35,9 @@ void main() {
   );
 
   Future<(ProviderContainer, FakeLocationService)> pumpZones(
-    WidgetTester tester,
-  ) async {
+    WidgetTester tester, {
+    TileProvider? tiles,
+  }) async {
     tester.view.physicalSize = const Size(1080, 2400);
     tester.view.devicePixelRatio = 2.6;
     addTearDown(tester.view.reset);
@@ -47,6 +51,7 @@ void main() {
           ),
         ),
         locationServiceProvider.overrideWithValue(location),
+        mapTileProviderProvider.overrideWith((ref) async => tiles),
       ],
     );
     addTearDown(container.dispose);
@@ -195,13 +200,48 @@ void main() {
     expect(container.read(recoveryProvider).backgroundGeofencing, isFalse);
   });
 
-  testWidgets('offline map keeps saved zone markers and never mounts tiles', (
+  testWidgets('no tile provider: offline grid only, no attribution', (
     tester,
   ) async {
-    final (container, _) = await pumpZones(tester);
+    await pumpZones(tester);
+    await tester.pump();
     expect(find.byType(TileLayer), findsNothing);
     expect(find.text('OFFLINE GRID'), findsOneWidget);
     expect(find.byKey(const ValueKey('osm-attribution')), findsNothing);
+  });
+
+  testWidgets('street tiles: OSM layer, identified client, visible credit', (
+    tester,
+  ) async {
+    await pumpZones(tester, tiles: _MemoryTiles(_transparentPng));
+    await tester.pump();
+    final layer = tester.widget<TileLayer>(find.byType(TileLayer));
+    expect(layer.urlTemplate, osmTileUrl);
+    expect(layer.urlTemplate, startsWith('https://tile.openstreetmap.org/'));
+    expect(
+      layer.tileProvider.headers['User-Agent'],
+      contains(mapUserAgentPackage),
+    );
+    expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
+    expect(find.text('OSM // LIVE + CACHE'), findsOneWidget);
+  });
+
+  testWidgets('failing tiles fall back to the grid; pins still work', (
+    tester,
+  ) async {
+    final (container, _) = await pumpZones(
+      tester,
+      tiles: _MemoryTiles(Uint8List.fromList([1, 2, 3, 4])),
+    );
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 300)),
+    );
+    await tester.pump();
+    expect(find.text('NO SIGNAL // GRID FALLBACK'), findsOneWidget);
+    // Attribution stays while the street layer is configured.
+    expect(find.text('© OpenStreetMap contributors'), findsOneWidget);
+
     await tester.longPress(find.byKey(const ValueKey('zones-map')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('zone-name')), 'Corner');
@@ -218,4 +258,76 @@ void main() {
     expect(zone.radiusMeters, 500);
     expect(find.text('CORNER'), findsOneWidget); // pin label on the map
   });
+
+  testWidgets('street tiles switch: off means grid only and no tile source', (
+    tester,
+  ) async {
+    var providerReads = 0;
+    final location = FakeLocationService(fix: here);
+    final container = ProviderContainer(
+      overrides: [
+        recoveryProvider.overrideWith(
+          (ref) => RecoveryController(
+            store: MemoryRecoveryStore(),
+            relapseLock: FakeRelapseLock(),
+          ),
+        ),
+        locationServiceProvider.overrideWithValue(location),
+        mapTileProviderProvider.overrideWith((ref) async {
+          providerReads++;
+          return _MemoryTiles(_transparentPng);
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+    final recovery = container.read(recoveryProvider);
+    await recovery.load();
+    await recovery.setStreetTiles(false);
+    tester.view.physicalSize = const Size(1080, 2400);
+    tester.view.devicePixelRatio = 2.6;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: buildNoLeanTheme(),
+          home: const ZonesScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(providerReads, 0);
+    expect(find.byType(TileLayer), findsNothing);
+    expect(find.text('TILES OFF // NO NETWORK'), findsOneWidget);
+    expect(find.byKey(const ValueKey('osm-attribution')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('map-tiles-toggle')));
+    await tester.pump();
+    await tester.pump();
+    expect(recovery.streetTiles, isTrue);
+    expect(providerReads, 1);
+    expect(find.byType(TileLayer), findsOneWidget);
+    expect(find.text('OSM // LIVE + CACHE'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('map-tiles-toggle')));
+    await tester.pump();
+    await tester.pump();
+    expect(recovery.streetTiles, isFalse);
+    expect(find.byType(TileLayer), findsNothing);
+  });
+}
+
+final _transparentPng = base64Decode(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+);
+
+class _MemoryTiles extends TileProvider {
+  _MemoryTiles(this.bytes);
+
+  final Uint8List bytes;
+
+  @override
+  ImageProvider getImage(TileCoordinates coordinates, TileLayer options) =>
+      MemoryImage(bytes);
 }

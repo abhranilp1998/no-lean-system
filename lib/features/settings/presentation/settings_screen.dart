@@ -341,11 +341,10 @@ class SettingsScreen extends ConsumerWidget {
               icon: Icons.dangerous_outlined,
               title: 'Danger zones',
               subtitle:
-                  '${recovery.zones.length} marked // offline grid${recovery.zoneMonitoring || recovery.backgroundGeofencing ? ' // alerts on' : ''}',
+                  '${recovery.zones.length} marked // ${recovery.streetTiles ? 'street map' : 'grid map'}${recovery.zoneMonitoring || recovery.backgroundGeofencing ? ' // alerts on' : ''}',
               color: red,
-              onTap: () => Navigator.of(
-                context,
-              ).push(MaterialPageRoute(builder: (_) => const ZonesScreen())),
+              onTap: () => Navigator.of(context)
+                  .push(MaterialPageRoute(builder: (_) => const ZonesScreen())),
             ),
             SettingToggle(
               key: const ValueKey('settings-position-notification'),
@@ -424,8 +423,7 @@ class SettingsScreen extends ConsumerWidget {
             SettingToggle(
               key: const Key('high-risk-reminders-toggle-settings'),
               title: 'High-risk date reminders',
-              subtitle:
-                  'A plan nudge three days before festivals, your dates, and payday. On by default.',
+              subtitle: 'A plan nudge three days before festivals, your dates, and payday. On by default.',
               value: recovery.highRiskDateReminders,
               color: cyan,
               onChanged: (value) => saveAction(
@@ -446,8 +444,7 @@ class SettingsScreen extends ConsumerWidget {
               SettingAction(
                 icon: Icons.alarm_on,
                 title: 'Exact alert timing',
-                subtitle:
-                    'Allow exact alarms so alerts land on time; otherwise Android may delay them',
+                subtitle: 'Allow exact alarms so alerts land on time; otherwise Android may delay them',
                 color: red,
                 onTap: () => requestExactAlertTiming(context, ref),
               ),
@@ -498,6 +495,19 @@ class SettingsScreen extends ConsumerWidget {
           title: 'PRIVACY',
           children: [
             SettingToggle(
+              key: const ValueKey('settings-street-tiles'),
+              title: 'Street map tiles',
+              subtitle: recovery.streetTiles
+                  ? 'OpenStreetMap tiles on the zone map // cached once viewed'
+                  : 'Off // grid map only, no network requests',
+              value: recovery.streetTiles,
+              color: cyan,
+              onChanged: (value) => saveAction(
+                context,
+                () => ref.read(recoveryProvider).setStreetTiles(value),
+              ),
+            ),
+            SettingToggle(
               key: const ValueKey('settings-zone-history'),
               title: 'Zone visit history',
               subtitle: recovery.zoneHistory
@@ -526,7 +536,7 @@ class SettingsScreen extends ConsumerWidget {
               key: const ValueKey('settings-hide-sensitive'),
               title: 'Private notifications',
               subtitle: recovery.notificationPrefs.hideSensitive
-                  ? 'Time-sensitive prompts say what to do without showing your recovery details'
+                  ? 'Every alert says "Reminder" // lock screen too // no recovery wording'
                   : 'Notifications show full text // lock screen still redacts if the phone hides them',
               value: recovery.notificationPrefs.hideSensitive,
               color: cyan,
