@@ -4,6 +4,35 @@ All notable changes to NO LEAN. Versions follow `MAJOR.MINOR.PATCH[-pre]+version
 (Flutter `version:` in `pubspec.yaml`). The Android `versionCode` only ever goes up,
 so every build installs over the previous one and keeps your data.
 
+## 1.8.0 (versionCode 27000) — 2026-12-09 — stable
+
+First stable release since 1.6.1. Everything from 1.8.0-beta.1 and beta.2 is now
+in `main`, plus the reality check and receipts (#49 and Codex's follow-up work)
+and the offline self taper (#48). Same signing key, installs over 1.6.1, 1.7.x and
+every 1.8.0 beta and keeps your data. The separate Intent app (#46) is not part of it.
+
+Data formats: app state → **v21**, backup → **v16**. Steps since 1.6.1:
+v18/13 (beta.1), v19/14 reflection (beta.2), v20/15 reality check and evening
+alert, v21/16 taper. New sections are read whenever they are present, whatever
+the number says, so beta data and every older backup still load with nothing lost.
+
+### Included from the betas
+- Everything listed under 1.8.0-beta.1 (#25–#45) and 1.8.0-beta.2 (#47) below.
+
+### New
+- Reality check: 58 sourced offline facts about money, health, weight and life, worked out with your own numbers; a rotating Home card, a fact after each log, a full screen, an optional weight log and an optional daily notice.
+- Receipts: your own log, thrown back at you. Slip hours, "SOS works when you open it", back within 2 days, your own words before a use, worst weekday, money spent, broken pledges, silent evenings and more. Each one only shows when your data backs it up. Computed on the phone, never uploaded.
+- AP's lines, signed "~ AP" (or your SOS contact's name), mixed into Home, the after-log sheet and the daily notice. Can be turned off.
+- Evening, urge and daily recovery notices that follow your own danger hours, and a Tell box that reacts to strong cravings and mixed use.
+- Offline self taper for lean: a research-based step plan, Hold, honest daily check-ins (extra lean is logged as use at the time it happened), a safety guide and an optional daily reminder.
+
+### Fixes and changes
+- Alcohol-only and other non-lean logs no longer reset the lean timer (benzo-only already didn't). Mixed logs that include lean still do.
+- Private notifications are fully neutral everywhere: "Reminder — Open the app when you have a moment."
+- Quiet hours end exactly at the end time (the end minute is no longer muted), the same in the app and in the background receiver.
+- Mixing safety cards point to your SOS contact or a hospital; the in-card 112 shortcut is gone. The lock-screen "Call 112" is unchanged.
+- "KEEP FOR AP" is back on ordinary Tell replies. Optional OpenStreetMap street tiles on the danger-zone map are still available (Settings → Street map tiles).
+
 ## 1.8.0-beta.2 (versionCode 22800) — 2026-12-08 — pre-release
 
 Pre-release for phone testing: 1.8.0-beta.1 plus PR #47 (brutal self-reflection)
