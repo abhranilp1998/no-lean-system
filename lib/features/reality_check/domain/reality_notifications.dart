@@ -85,7 +85,7 @@ List<RealityNotice> planRealityNotices({
           id: realityNoticeFirstId + i,
           at: at,
           factId: line.id,
-          body: '${line.text} — ${friendSignature(friendName)}',
+          body: '${line.text} ${friendSignLine(friendName)}',
         ),
       );
       continue;

@@ -187,7 +187,7 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
     expect(c.realityCheck.homeShowsFriend, isTrue);
-    expect(find.text('FROM AP'), findsOneWidget);
+    expect(find.text('~ AP'), findsOneWidget);
     await capture(tester, '06_home_ap_line');
   });
 
@@ -214,7 +214,7 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
     expect(c.realityCheck.currentFriend, isNotNull);
-    expect(find.text('FROM AP'), findsOneWidget);
+    expect(find.text('~ AP'), findsOneWidget);
     expect(find.textContaining('SOURCE: '), findsWidgets);
     await capture(tester, '07_after_log_fact_plus_ap');
     await tester.tap(find.byKey(const ValueKey('reality-after-log-done')));
@@ -225,7 +225,7 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('reality-after-log')), findsOneWidget);
-    expect(find.text('FROM AP'), findsNothing);
+    expect(find.text('~ AP'), findsNothing);
     await capture(tester, '08_after_log_ap_hidden');
   });
 

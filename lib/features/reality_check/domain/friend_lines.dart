@@ -43,6 +43,10 @@ String friendSignature(String? contactName) {
   return name.isEmpty ? 'AP' : name;
 }
 
+/// How AP lines are signed everywhere: "~ AP", or "~ (SOS contact name)".
+String friendSignLine(String? contactName) =>
+    '~ ${friendSignature(contactName)}';
+
 const _everywhere = {
   FriendPlace.home,
   FriendPlace.afterLog,

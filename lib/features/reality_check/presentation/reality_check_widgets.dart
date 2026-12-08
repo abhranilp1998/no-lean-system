@@ -93,7 +93,7 @@ String? contactDisplayName(TrustedContact? contact) {
   return name.isEmpty || name == 'Trusted contact' ? null : name;
 }
 
-/// A line in AP's own voice, signed with the saved SOS contact name or "AP".
+/// A line in AP's own voice, signed "~ AP" or "~ (saved SOS contact name)".
 class FriendLineTile extends ConsumerWidget {
   const FriendLineTile({required this.line, this.large = false, super.key});
 
@@ -103,13 +103,13 @@ class FriendLineTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final contact = ref.watch(trustedContactProvider).valueOrNull;
-    final name = friendSignature(contactDisplayName(contact));
+    final sign = friendSignLine(contactDisplayName(contact));
     return Column(
       key: ValueKey('friend-line-${line.id}'),
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'FROM ${name.toUpperCase()}',
+          sign,
           style: microStyle.copyWith(color: cyan, fontWeight: FontWeight.w700),
         ),
         const SizedBox(height: 6),
@@ -120,14 +120,6 @@ class FriendLineTile extends ConsumerWidget {
             height: 1.4,
             fontWeight: FontWeight.w700,
             fontStyle: FontStyle.italic,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Align(
-          alignment: Alignment.centerRight,
-          child: Text(
-            '— $name',
-            style: microStyle.copyWith(color: cyan, fontSize: 10),
           ),
         ),
       ],

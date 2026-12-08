@@ -128,9 +128,13 @@ void main() {
       includeFriendLines: true,
       friendName: 'Sunny',
     );
-    expect(named.where(isAp).every((n) => n.body.endsWith('— Sunny')), isTrue);
+    expect(named.where(isAp).every((n) => n.body.endsWith(' ~ Sunny')), isTrue);
     expect(friendSignature('  '), 'AP');
     expect(friendSignature(null), 'AP');
+    expect(friendSignLine(null), '~ AP');
+    expect(friendSignLine('Sunny'), '~ Sunny');
+    expect(withAp.where(isAp).every((n) => n.body.endsWith(' ~ AP')), isTrue);
+    expect(withAp.any((n) => n.body.contains('—')), isFalse);
   });
 
   test('after-log AP line advances its own deck without repeats', () {
