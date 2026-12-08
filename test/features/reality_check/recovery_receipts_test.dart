@@ -71,9 +71,18 @@ void main() {
     'severe-craving counts use completed windows and committed use only',
     () {
       final logs = [
-        event(RecoveryEventType.craving, at(1, 19), {'intensity': 9, 'trigger': 'Other'}),
-        event(RecoveryEventType.craving, at(2, 18), {'intensity': 8, 'trigger': 'Other'}),
-        event(RecoveryEventType.craving, at(0, 16), {'intensity': 10, 'trigger': 'Other'}),
+        event(RecoveryEventType.craving, at(1, 19), {
+          'intensity': 9,
+          'trigger': 'Other',
+        }),
+        event(RecoveryEventType.craving, at(2, 18), {
+          'intensity': 8,
+          'trigger': 'Other',
+        }),
+        event(RecoveryEventType.craving, at(0, 16), {
+          'intensity': 10,
+          'trigger': 'Other',
+        }),
         use(at(1, 20)),
         use(at(2, 19), 'alcohol'),
       ];
