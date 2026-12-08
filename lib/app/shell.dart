@@ -56,6 +56,9 @@ import '../features/zones/domain/zone_entry_recency.dart';
 import '../features/zones/presentation/zone_alert_screen.dart';
 import '../features/zones/services/location_service.dart';
 import '../features/zones/services/zone_test_trigger.dart';
+import '../features/reflection/domain/promise_ledger.dart';
+import '../features/reflection/presentation/nightly_reflection_screen.dart';
+import '../features/reflection/presentation/reflection_hub_screen.dart';
 
 class Shell extends ConsumerStatefulWidget {
   const Shell({super.key});
@@ -78,6 +81,12 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
   StreamSubscription<DangerZone>? _zoneTestSubscription;
   final _lockSession = AppLockSession();
   AppLockReason? _lastLockReason;
+
+  /// The slip whose autopsy is showing in place after an unlock.
+  String? _autopsyFor;
+
+  /// Show the autopsy once the post-unlock slip review / mixing alert closes.
+  bool _autopsyAfterFollowUp = false;
   bool _deferredRelapse = false;
 
   /// (A) "Yes" while locked: the prefilled time survives the unlock.
@@ -462,6 +471,11 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
       } finally {
         _followUpOpen = false;
       }
+      // The slip review / mixing alert goes first; the autopsy follows it.
+      if (_autopsyAfterFollowUp && mounted && _resolveLock() == null) {
+        _autopsyAfterFollowUp = false;
+        _offerAutopsy();
+      }
       _maybeFollowUp();
     });
   }
@@ -470,6 +484,24 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
     _lockSession.onUnlocked();
     setState(() {});
     _maybeCelebrate();
+    final opensSheet =
+        _deferredUseCheckAt != null ||
+        _deferredRelapse ||
+        _deferredLetter ||
+        _deferredCheckInUsedAt != null;
+    final recovery = ref.read(recoveryProvider);
+    final followUp =
+        _followUpOpen ||
+        recovery.pendingMixingAlert != null ||
+        recovery.pendingSlipReview != null;
+    // After a slip log, the first screen past the next unlock is its
+    // autopsy (once per slip). Never over the lock, never over a sheet the
+    // unlock is about to open; then it waits for the next unlock.
+    if (!opensSheet && followUp) {
+      _autopsyAfterFollowUp = true;
+    } else if (!opensSheet) {
+      _offerAutopsy();
+    }
     _maybeFollowUp();
     final checkInUsedAt = _deferredCheckInUsedAt;
     if (checkInUsedAt != null) {
@@ -499,6 +531,23 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
       _pendingActions.add('letter');
       unawaited(_drainActions());
     }
+  }
+
+  void _offerAutopsy() {
+    final recovery = ref.read(recoveryProvider);
+    if (!recovery.isLoaded) return;
+    final slip = autopsyToOfferAfterUnlock(
+      recovery.events,
+      recovery.reflectionContent,
+      recovery.reflectionSettings,
+    );
+    if (slip == null) return;
+    setState(() => _autopsyFor = slip.id);
+    unawaited(
+      recovery
+          .updateReflection(settings: (s) => s.markAutopsyOffered(slip.id))
+          .catchError((Object _) {}),
+    );
   }
 
   Future<void> _openSos() async {
@@ -647,6 +696,13 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
       // Normally handled in the background; this only catches a stray
       // foreground delivery.
       unawaited(_importCheckIns());
+    } else if (actionId == NotificationService.reflectionOpenAction) {
+      // Never over the window wall: the reflection waits for the unlock.
+      if (_resolveLock() != null) {
+        AppNotice.show(context, 'UNLOCK FIRST. THE QUESTIONS WILL WAIT.');
+      } else {
+        unawaited(ReflectionHubScreen.open(context, ref));
+      }
     } else if (actionId == 'action_safe') {
       unawaited(_checkIn());
     } else if (actionId == 'action_recheck') {
@@ -859,6 +915,14 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
                           children: _pages,
                         ),
                       ),
+                      if (lockReason == null && _autopsyFor != null)
+                        Positioned.fill(
+                          child: AutopsyScreen(
+                            key: ValueKey('autopsy-after-unlock-$_autopsyFor'),
+                            relapseEventId: _autopsyFor,
+                            onClose: () => setState(() => _autopsyFor = null),
+                          ),
+                        ),
                       if (lockReason case final reason?)
                         AppLockScreen(
                           reason: reason,

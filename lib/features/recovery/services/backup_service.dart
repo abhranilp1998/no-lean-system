@@ -38,7 +38,12 @@ class BackupPreview {
     this.companion,
     this.hiddenDuplicates = const [],
     this.feedbackNotes,
+    this.reflection,
   });
+
+  /// Brutal self-reflection data (backup format 14+), as stored: plain, or
+  /// sealed while the exporting phone had a PIN. Merged on import.
+  final Map<String, dynamic>? reflection;
 
   /// (C) Double-tap copies hidden (not deleted) by the v12 fixes.
   final List<RecoveryEvent> hiddenDuplicates;
@@ -165,7 +170,10 @@ class BackupService {
   /// for them: older builds ignore the key. The 5 MB cap is kept so those
   /// builds can still import; newest recordings go in first if not
   /// everything fits.
-  static const int currentBackupVersion = 13;
+  /// Format 14 adds `reflection` (nightly reflections, autopsies, promises,
+  /// friend notes and fix-your-life data; sealed with the PIN when one was
+  /// set). Formats 1–13 import with none and lose nothing.
+  static const int currentBackupVersion = 14;
   static const int maxBackupBytes = 5 * 1024 * 1024;
   static const int maxEventCount = 50000;
 
@@ -179,6 +187,7 @@ class BackupService {
     CompanionState? companion,
     List<RecoveryEvent> hiddenDuplicates = const [],
     Object? feedbackNotes,
+    Map<String, dynamic>? reflection,
   }) {
     return exportJson(
       jsonEncode(
@@ -191,6 +200,7 @@ class BackupService {
           companion: companion,
           hiddenDuplicates: hiddenDuplicates,
           feedbackNotes: feedbackNotes,
+          reflection: reflection,
         ).payload,
       ),
     );
@@ -209,6 +219,7 @@ class BackupService {
     CompanionState? companion,
     List<RecoveryEvent> hiddenDuplicates = const [],
     Object? feedbackNotes,
+    Map<String, dynamic>? reflection,
     int maxBytes = maxBackupBytes,
   }) {
     final payload = buildBackupPayload(
@@ -220,6 +231,7 @@ class BackupService {
       companion: companion,
       hiddenDuplicates: hiddenDuplicates,
       feedbackNotes: feedbackNotes,
+      reflection: reflection,
     );
     var size = utf8.encode(jsonEncode(payload)).length;
     final included = <String>[];
@@ -295,6 +307,7 @@ class BackupService {
     CompanionState? companion,
     List<RecoveryEvent> hiddenDuplicates = const [],
     Object? feedbackNotes,
+    Map<String, dynamic>? reflection,
   }) {
     return {
       'version': currentBackupVersion,
@@ -309,6 +322,7 @@ class BackupService {
       if (hiddenDuplicates.isNotEmpty)
         'hiddenDuplicates': hiddenDuplicates.map((e) => e.toJson()).toList(),
       'feedbackNotes': ?feedbackNotes,
+      'reflection': ?reflection,
     };
   }
 
@@ -611,6 +625,7 @@ class BackupService {
           if (map['futureLetters'] != null)
             'futureLetters': map['futureLetters'],
           if (map['companion'] != null) 'companion': map['companion'],
+          if (map['reflection'] is Map) 'reflection': map['reflection'],
           if (map['hiddenDuplicates'] != null)
             'hiddenDuplicates': map['hiddenDuplicates'],
         };
@@ -706,6 +721,9 @@ class BackupService {
             : null,
         hiddenDuplicates: hidden,
         feedbackNotes: map['feedbackNotes'],
+        reflection: map['reflection'] is Map
+            ? Map<String, dynamic>.from(map['reflection'] as Map)
+            : null,
       );
     } on FormatException {
       rethrow;

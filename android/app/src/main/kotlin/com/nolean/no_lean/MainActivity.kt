@@ -58,6 +58,12 @@ class MainActivity : FlutterFragmentActivity() {
 
                 // Keep the legacy strings above so widgets created before this upgrade still
                 // have content. New versions calculate elapsed time from this source of truth.
+                val ownWords = call.argument<String>("ownWords").orEmpty().take(200)
+                if (privacy || ownWords.isBlank()) {
+                    editor.remove(NoLeanWidgetProvider.KEY_OWN_WORDS)
+                } else {
+                    editor.putString(NoLeanWidgetProvider.KEY_OWN_WORDS, ownWords)
+                }
                 if (privacy) {
                     // Privacy mode keeps no recovery data at rest for the widget.
                     editor.remove(NoLeanWidgetProvider.KEY_LAST_DOSE_EPOCH_MILLIS)

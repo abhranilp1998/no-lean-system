@@ -61,6 +61,12 @@ import '../../dates/domain/high_risk_dates.dart'
     as high_risk_dates
     show upcomingHighRiskDates;
 import '../../zones/services/zone_entry_inbox.dart';
+import '../../reflection/application/reflection_keeper.dart';
+import '../../reflection/domain/life_insights.dart' as life_insights;
+import '../../reflection/domain/life_models.dart';
+import '../../reflection/domain/own_words.dart';
+import '../../reflection/domain/reflection_models.dart';
+import '../../reflection/services/reflection_vault.dart';
 
 /// Biometric/PIN prompt text for saving relapse entries. Benzo-only saves
 /// never move the lean/codeine clean timer, so the prompt must not say so.
@@ -140,7 +146,18 @@ class RecoveryController extends ChangeNotifier {
     Future<String?> Function()? readZoneLedger,
     Future<void> Function(String value)? writeZoneLedger,
     FutureNoteService? futureNotes,
-  }) : // A substitute PIN gateway means there is no real secure storage
+    ReflectionVault? reflectionVault,
+  }) : reflection = ReflectionKeeper(
+         // The app passes the secure-storage vault (recovery_provider); a
+         // bare controller (tests, tools) keeps its key in memory only.
+         vault:
+             reflectionVault ??
+             ReflectionVault(
+               storage: MemoryReflectionKeyStorage(),
+               rounds: 1000,
+             ),
+       ),
+       // A substitute PIN gateway means there is no real secure storage
        // either: notes stay plain unless a service is passed in.
        _notes =
            futureNotes ??
@@ -200,7 +217,13 @@ class RecoveryController extends ChangeNotifier {
   /// v16 adds `companion` (substances, triggers, reach-out texts, message
   /// history, slip notes). v13–v15 snapshots load with defaults.
   /// v17: (C) data fixes (see data_fixes_v12.dart), applied once on read.
-  static const stateVersion = 18;
+  /// v19 adds `reflection` (nightly reflections, autopsies, promises, friend
+  /// notes, fix-your-life data; sealed while a PIN is set). v2–v18 states
+  /// load with an empty reflection state; nothing else changes.
+  static const stateVersion = 19;
+
+  /// Brutal self-reflection state (v19+).
+  final ReflectionKeeper reflection;
 
   final Future<bool> Function(DateTime at) _scheduleCravingCheck;
   final Future<bool> Function(UseCheck check) _scheduleUseCheck;
@@ -501,6 +524,7 @@ class RecoveryController extends ChangeNotifier {
 
   /// Optional named target the money-saved total is working toward.
   SavingsGoal? savingsGoal;
+
   /// Optional weekly recap notification (Sunday evening). Off by default.
   bool weeklyRecapNotify = false;
 
@@ -545,6 +569,7 @@ class RecoveryController extends ChangeNotifier {
   /// The user's own "if X, then I will Y" plans. Optional: older saves and
   /// backups have none.
   List<IfThenPlan> ifThenPlans = [];
+
   /// True while notes are sealed on this phone (a PIN is set and the key is
   /// in secure storage). See `NoteCrypto` for the design.
   bool futureNotesEncrypted = false;
@@ -732,6 +757,11 @@ class RecoveryController extends ChangeNotifier {
       ifThenPlans = IfThenPlan.decodeList(map['ifThenPlans']);
       await _refreshLockedNotes();
       companion = CompanionState.fromJson(map['companion']);
+      try {
+        await reflection.load(map['reflection'], seal: requirePinAfterRelapse);
+      } catch (_) {
+        /* Reflection is optional; the stored copy stays in _extraState. */
+      }
       relapseCooldownUntil = DateTime.tryParse(
         map['relapseCooldownUntil']?.toString() ?? '',
       );
@@ -764,6 +794,7 @@ class RecoveryController extends ChangeNotifier {
       unawaited(_syncCravingPeak());
       unawaited(_syncDailyCheckIn());
       unawaited(_syncWeeklyRecap());
+      unawaited(_syncReflectionNotifications());
       unawaited(_syncGeofences());
     } catch (_) {
       isLoaded = false;
@@ -1052,7 +1083,14 @@ class RecoveryController extends ChangeNotifier {
       window: riskWindow,
       cleanSince: lastDose,
     ),
-    userMessages: reminderMessages,
+    userMessages: [
+      ?riskAlertOwnWords(
+        reflection.content,
+        reflection.settings,
+        hideSensitive: notificationPrefs.hideSensitive,
+      ),
+      ...reminderMessages,
+    ],
     // Warn earlier when logged slips start before the window opens.
     leadMinutes: adaptiveLeadMinutes(computeSlipPattern(events, riskWindow)),
     planLine: _windowPlans.isEmpty
@@ -1126,6 +1164,7 @@ class RecoveryController extends ChangeNotifier {
     if (ifThenPlans.isNotEmpty)
       'ifThenPlans': ifThenPlans.map((p) => p.toJson()).toList(),
     'companion': companion.toJson(),
+    'reflection': reflection.persisted,
     'zoneMonitoring': zoneMonitoring,
     'streetTiles': streetTiles,
     'positionNotification': positionNotification,
@@ -1162,6 +1201,7 @@ class RecoveryController extends ChangeNotifier {
     futureLetters = _decodeLetters(map['futureLetters']);
     ifThenPlans = IfThenPlan.decodeList(map['ifThenPlans']);
     companion = CompanionState.fromJson(map['companion']);
+    reflection.restore(map['reflection']);
     relapseCooldownUntil = DateTime.tryParse(
       map['relapseCooldownUntil']?.toString() ?? '',
     );
@@ -1203,7 +1243,8 @@ class RecoveryController extends ChangeNotifier {
             before['hideSensitiveNotifications'] !=
                 next['hideSensitiveNotifications'] ||
             (before['events'] as List).length !=
-                (next['events'] as List).length;
+                (next['events'] as List).length ||
+            jsonEncode(before['reflection']) != jsonEncode(next['reflection']);
         if (riskOrPeakChanged) {
           unawaited(_syncRiskNotifications());
         }
@@ -1250,6 +1291,14 @@ class RecoveryController extends ChangeNotifier {
             jsonEncode(before['quietHours']) !=
                 jsonEncode(next['quietHours'])) {
           unawaited(_syncWeeklyRecap());
+        }
+        if (jsonEncode(before['reflection']) !=
+                jsonEncode(next['reflection']) ||
+            before['hideSensitiveNotifications'] !=
+                next['hideSensitiveNotifications'] ||
+            jsonEncode(before['riskWindow']) !=
+                jsonEncode(next['riskWindow'])) {
+          unawaited(_syncReflectionNotifications());
         }
         if (jsonEncode(before['zones']) != jsonEncode(next['zones']) ||
             before['backgroundGeofencing'] != next['backgroundGeofencing']) {
@@ -1709,6 +1758,7 @@ class RecoveryController extends ChangeNotifier {
     List<FutureLetter> importedLetters = const [],
     List<RecoveryEvent> importedHidden = const [],
     CompanionState? importedCompanion,
+    Object? importedReflection,
     Map<String, dynamic>? preferences,
     bool restorePreferences = false,
     String? pin,
@@ -1758,6 +1808,12 @@ class RecoveryController extends ChangeNotifier {
         futureLetters = [...futureLetters, ...newLetters];
         if (importedCompanion != null) {
           companion = companion.mergeImported(importedCompanion);
+        }
+        if (importedReflection != null) {
+          await reflection.mergeImported(
+            importedReflection,
+            seal: requirePinAfterRelapse,
+          );
         }
         if (restorePreferences && preferences != null) {
           final previousWindow = riskWindow;
@@ -2572,6 +2628,7 @@ class RecoveryController extends ChangeNotifier {
     requirePinAfterRelapse = true;
     // The risk-window wall is on by default whenever a PIN exists.
     riskWindowLock = true;
+    await reflection.protectWithPin(pin);
     // Notes are sealed (or re-wrapped under the new PIN) while a PIN exists.
     futureLetters = await _notes.activate(pin, futureLetters);
   }).whenComplete(_afterNoteChange);
@@ -2640,6 +2697,7 @@ class RecoveryController extends ChangeNotifier {
       final plain = await _notes.deactivate(futureLetters);
       futureLetters = plain.letters;
       _keepNoteKey = plain.stillEncrypted;
+      await reflection.unseal();
       return ProtectedActionResult.completed;
     });
     if (result == ProtectedActionResult.completed) {
@@ -2660,7 +2718,7 @@ class RecoveryController extends ChangeNotifier {
     if (!requirePinAfterRelapse) return ProtectedActionResult.completed;
     if (pin != null) {
       return switch (await _relapseLock.verifyPin(pin)) {
-        PinVerificationResult.verified => ProtectedActionResult.completed,
+        PinVerificationResult.verified => _afterPinVerified(pin),
         PinVerificationResult.denied => ProtectedActionResult.denied,
         PinVerificationResult.lockedOut => ProtectedActionResult.lockedOut,
       };
@@ -2674,6 +2732,117 @@ class RecoveryController extends ChangeNotifier {
       }
     }
     return ProtectedActionResult.authenticationRequired;
+  }
+
+  /// A typed PIN lets sealed reflections carry a PIN-wrapped key, so a
+  /// backup can be opened on a new phone. Never blocks the action.
+  ProtectedActionResult _afterPinVerified(String pin) {
+    unawaited(() async {
+      try {
+        if (!await reflection.hasPinWrap) {
+          await reflection.vault.ensure(pin: pin);
+        }
+      } catch (_) {}
+    }());
+    return ProtectedActionResult.completed;
+  }
+
+  // ---- Brutal self-reflection (v18) ----
+
+  ReflectionContent get reflectionContent => reflection.content;
+  ReflectionSettings get reflectionSettings => reflection.settings;
+
+  /// Changes reflection data in one saved transaction.
+  Future<void> updateReflection({
+    ReflectionContent Function(ReflectionContent current)? content,
+    ReflectionSettings Function(ReflectionSettings current)? settings,
+  }) => _transaction(() async {
+    await reflection.commit(
+      content: content?.call(reflection.content),
+      settings: settings?.call(reflection.settings),
+      seal: requirePinAfterRelapse,
+    );
+  });
+
+  /// Re-seals reflections so the latest PIN-wrapped key copy is inside
+  /// (call before exporting a backup).
+  Future<void> refreshReflectionSeal() async {
+    if (!isLoaded || !requirePinAfterRelapse) return;
+    try {
+      await _transaction(() => reflection.commit(seal: true));
+    } catch (_) {}
+  }
+
+  /// Opens reflection behind the same PIN/biometric check as notes.
+  Future<ProtectedActionResult> authorizeReflection({
+    String? pin,
+    bool tryBiometrics = true,
+  }) => _authorizeProtectedAction(
+    pin: pin,
+    tryBiometrics: tryBiometrics,
+    reason: 'Authenticate to open your reflections.',
+  );
+
+  /// Opens sealed reflections imported from another phone with the PIN
+  /// that phone used (not checked against this phone's PIN, so a wrong try
+  /// never counts toward the PIN lockout). Returns how many opened.
+  Future<int> unlockImportedReflections(String pin) async {
+    var opened = 0;
+    await _transaction(() async {
+      opened = await reflection.unlockPending(
+        pin,
+        seal: requirePinAfterRelapse,
+      );
+    });
+    return opened;
+  }
+
+  /// Records newly reached custom milestones. Returns the ones just hit.
+  Future<List<CustomMilestone>> syncCustomMilestones() async {
+    if (!isLoaded) return const [];
+    final result = life_insights.syncMilestones(
+      reflection.content,
+      events: events,
+      lastDose: lastDose,
+      now: _now(),
+    );
+    if (result.hit.isEmpty) return const [];
+    try {
+      await updateReflection(
+        content: (c) =>
+            c.copyWith(life: c.life.copyWith(milestones: result.all)),
+      );
+    } catch (_) {
+      return const [];
+    }
+    return result.hit;
+  }
+
+  Future<void> _syncReflectionNotifications() async {
+    try {
+      final s = reflection.settings;
+      final text = reflectionReminderText(
+        content: reflection.content,
+        settings: s,
+        prefs: notificationPrefs,
+        windowLabel: RiskWindow.formatMinutes(riskWindow.startMinutes),
+      );
+      await NotificationService.instance.scheduleReflection(
+        nightly: s.reminderEnabled
+            ? (minutes: s.reminderMinutes, title: text.title, body: text.body)
+            : null,
+        // textFor is applied again inside the service; neutral stays neutral.
+        custom: [
+          ...customAlertSlots(
+            reflection.content.life.alerts,
+            notificationPrefs,
+          ),
+          ...planBlockSlots(reflection.content.life, notificationPrefs),
+        ],
+      );
+    } catch (_) {
+      /* Notifications never block local history. */
+    }
   }
 
   /// A malformed stored list must not block loading the whole history.
@@ -3585,6 +3754,11 @@ class RecoveryController extends ChangeNotifier {
     riskWindow: riskWindow,
     lastPledge: lastPledge,
     moneyKept: widgetPrivacy ? null : moneySavedSnapshot.widgetKept,
+    ownWords: widgetOwnWords(
+      reflection.content,
+      reflection.settings,
+      widgetPrivacy: widgetPrivacy,
+    ),
   );
 }
 

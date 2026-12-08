@@ -32,6 +32,7 @@ import 'dashboard_dialogs.dart';
 import '../../withdrawal/presentation/withdrawal_guide_screen.dart';
 import '../../recovery/presentation/relapse_cooldown_screen.dart';
 import 'widgets/animated_counter.dart';
+import '../../reflection/presentation/reflection_dashboard_card.dart';
 import 'widgets/dashboard_notice_center.dart';
 import '../../progress/presentation/widgets/swap_watch_card.dart';
 import '../../dates/presentation/high_risk_dates_card.dart';
@@ -332,6 +333,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             color: toxic,
             onTap: () => CompanionHubScreen.open(context),
           ),
+          const SizedBox(height: 10),
+          const ReflectionDashboardTile(),
           const SizedBox(height: 22),
           SectionHeader(
             title: 'TODAY\'S CHECK-IN',

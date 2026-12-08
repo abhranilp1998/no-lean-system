@@ -20,6 +20,7 @@ Future<void> exportRecoveryData(
   BackupService? service,
 }) async {
   try {
+    await recovery.refreshReflectionSeal();
     final backup = service ?? BackupService();
     final plan = backup.planBackup(
       recovery.events,
@@ -30,6 +31,7 @@ Future<void> exportRecoveryData(
       companion: recovery.companion,
       hiddenDuplicates: recovery.hiddenDuplicates,
       feedbackNotes: await exportFeedbackNotes(),
+      reflection: recovery.reflection.persisted,
     );
     final saved = await backup.exportJson(jsonEncode(plan.payload));
     if (saved && context.mounted) {
@@ -110,6 +112,7 @@ Future<void> importRecoveryData(BuildContext context, WidgetRef ref) async {
         importedZones: preview.zones,
         importedLetters: preview.letters,
         importedCompanion: preview.companion,
+        importedReflection: preview.reflection,
         importedHidden: preview.hiddenDuplicates,
         preferences: preview.preferences,
         restorePreferences: choice.restorePreferences,
@@ -126,6 +129,7 @@ Future<void> importRecoveryData(BuildContext context, WidgetRef ref) async {
           importedZones: preview.zones,
           importedLetters: preview.letters,
           importedCompanion: preview.companion,
+          importedReflection: preview.reflection,
           importedHidden: preview.hiddenDuplicates,
           preferences: preview.preferences,
           restorePreferences: choice.restorePreferences,

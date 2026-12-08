@@ -23,6 +23,7 @@ void main() {
       'streak': '12 DAYS CLEAN',
       'isRiskWindow': true,
       'hasPledgedToday': true,
+      'ownWords': '',
     });
   });
 

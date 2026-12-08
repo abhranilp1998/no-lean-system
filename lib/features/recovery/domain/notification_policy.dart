@@ -34,6 +34,9 @@ enum NotificationKind {
 
   /// Optional weekly recap. Non-critical: never delivered in quiet hours.
   weeklyRecap,
+
+  /// Nightly reflection and the user's own alerts. Non-critical.
+  reflection,
 }
 
 extension NotificationKindPolicy on NotificationKind {
@@ -47,6 +50,7 @@ extension NotificationKindPolicy on NotificationKind {
     NotificationKind.dailyCheckIn ||
     NotificationKind.highRiskDate => false,
     NotificationKind.weeklyRecap => false,
+    NotificationKind.reflection => false,
   };
 }
 

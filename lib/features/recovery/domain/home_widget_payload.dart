@@ -15,6 +15,7 @@ Map<String, Object> homeWidgetPayload({
   int? riskEndMinutes,
   DateTime? lastPledge,
   String? moneyKept,
+  String ownWords = '',
 }) {
   if (privacy) {
     return const <String, Object>{
@@ -24,6 +25,7 @@ Map<String, Object> homeWidgetPayload({
       'streak': '',
       'isRiskWindow': false,
       'hasPledgedToday': false,
+      'ownWords': '',
     };
   }
   return <String, Object>{
@@ -41,6 +43,8 @@ Map<String, Object> homeWidgetPayload({
     'lastPledgeEpochMillis': ?lastPledge?.millisecondsSinceEpoch,
     // Privacy-safe running total, e.g. "₹2,160 kept". Never names a substance.
     'moneyKept': ?moneyKept,
+    // His own sharpest line (empty clears it). Never sent in privacy mode.
+    'ownWords': ownWords,
   };
 }
 
