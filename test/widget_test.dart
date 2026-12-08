@@ -108,6 +108,10 @@ void main() {
         controller.events.where((e) => e.type == RecoveryEventType.relapse),
         hasLength(3),
       );
+      // The reality-check fact sheet follows every saved log.
+      expect(find.byKey(const ValueKey('reality-after-log')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('reality-after-log-done')));
+      await tester.pumpAndSettle();
       expect(find.byType(NavigationBar), findsOneWidget);
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
