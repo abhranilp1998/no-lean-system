@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/layout/tab_layout.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/services/app_notice.dart';
 import '../../../core/services/save_action.dart';
@@ -23,10 +24,35 @@ import '../data/feedback_store.dart';
 import '../domain/tell_classifier.dart';
 import '../domain/tell_assessment.dart';
 
+/// The same short route is available on both versions of the Home screen.
+class TellEntryButton extends StatelessWidget {
+  const TellEntryButton({super.key});
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+    key: const ValueKey('tell-open'),
+    onPressed: () => Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => Scaffold(
+          appBar: AppBar(title: const Text('Tell me anything')),
+          body: const SafeArea(
+            top: false,
+            child: TabListView(children: [TellMeAnythingCard(autofocus: true)]),
+          ),
+        ),
+      ),
+    ),
+    icon: const Icon(Icons.chat_bubble_outline),
+    label: const Text('TELL ME ANYTHING'),
+  );
+}
+
 /// P1 "Tell me anything": free text, classified on the phone, answered with
 /// the one action that fits. Nothing is sent anywhere.
 class TellMeAnythingCard extends ConsumerStatefulWidget {
-  const TellMeAnythingCard({super.key});
+  const TellMeAnythingCard({super.key, this.autofocus = false});
+
+  final bool autofocus;
 
   @override
   ConsumerState<TellMeAnythingCard> createState() => _TellState();
@@ -37,6 +63,7 @@ class _TellState extends ConsumerState<TellMeAnythingCard> {
   TellResult? _result;
   String _said = '';
   bool _noteSaved = false;
+  bool _queuingUseCheck = false;
 
   @override
   void dispose() {
@@ -52,10 +79,15 @@ class _TellState extends ConsumerState<TellMeAnythingCard> {
     if (result.kind == TellKind.feedback) {
       await ref.read(feedbackStoreProvider).add(said);
     } else if (result.kind == TellKind.aboutToUse) {
-      // (A): ask later whether it happened.
-      unawaited(
-        ref.read(recoveryProvider).queueUseCheck(UseCheckTrigger.aboutToUse),
-      );
+      final recovery = ref.read(recoveryProvider);
+      if (!_queuingUseCheck && recovery.pendingUseCheck == null) {
+        _queuingUseCheck = true;
+        unawaited(
+          recovery.queueUseCheck(UseCheckTrigger.aboutToUse).whenComplete(() {
+            _queuingUseCheck = false;
+          }),
+        );
+      }
     }
     if (!mounted) return;
     setState(() {
@@ -224,14 +256,14 @@ class _TellState extends ConsumerState<TellMeAnythingCard> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('TELL ME ANYTHING', style: eyebrowStyle.copyWith(color: cyan)),
-          const SizedBox(height: 8),
           TextField(
             key: const ValueKey('tell-input'),
             controller: _text,
             minLines: 1,
             maxLines: 4,
-            textInputAction: TextInputAction.send,
+            autofocus: widget.autofocus,
+            scrollPadding: KeyboardSafeScroll.fieldScrollPadding,
+            textInputAction: TextInputAction.done,
             onSubmitted: (_) => _submit(),
             decoration: const InputDecoration(
               hintText: 'What happened, what you feel, or what to fix…',

@@ -48,9 +48,11 @@ final _negation = RegExp(
   r'\b((didnt|did not|havent|have not|never|not) (use|used|drink|drank|take|took|relapse|relapsed|buy|bought)|(dont|do not|not|wont|will not|no longer) (want to|going to|gonna|wanna|need|craving|tempted)|no (urge|craving|cravings))\b',
 );
 
+const _reportIntro =
+    r'(?:(?:btw|ngl|tbh|fml|ugh|um|uh|ok|okay|yeah|so|well|earlier|today|tonight|yesterday|now) )*';
 final _reportedUse = RegExp(
-  r'^(?:(?:earlier|today|tonight|yesterday|now|just|already) )*'
-  r'(?:i )?(?:(?:just|already) )?(?:had|drank|took|used|mixed|popped|swallowed|sipped) (.+)$',
+  '^$_reportIntro'
+  r'(?:i |we )?(?:(?:just|already) )?(?:had|drank|took|used|mixed|popped|swallowed|sipped) (.+)$',
 );
 final _relapse = RegExp(
   r'^(?:i )?(?:(?:just|already) )?'
@@ -67,12 +69,14 @@ final _purchase = RegExp(
   r'on my way to buy|thinking (?:of|about) buying|go get some)\b',
 );
 final _strongUrge = RegExp(
-  r'\b(?:so bad|really bad|hard|unbearable|overwhelming|out of control)\b',
+  r'\b(?:so+ bad|really bad|like crazy|hard|unbearable|overwhelming|out of control)\b',
 );
-final _rating = RegExp(r'\b(10|[1-9])\s*(?:/|out of|of)\s*10\b');
+final _rating = RegExp(r'\b(10|[1-9])\s*(?:/|out of|outta|of)\s*10\b');
 
 final _about = RegExp(
-  r'\b((craving|cravings|crave|urge|urges|tempted)(?! (food|dinner|water|sleep|coffee|a meal)\b)|'
+  r'\b((?:craving|cravings|urge|urges|tempted)(?=$| '
+  r'(?:[0-9]+|is|are|it|so+ bad|really bad|hard|like crazy|right now|rn|today|tonight|again|all day|hit|wont stop)\b)|'
+  r'(?:crave|craving|urge for|tempted by) (?:some )?(?:lean|codeine|syrup)\b|'
   r'about to(?: buy| use| relapse)?$|'
   r'(about to|going to|gonna|wanna|want to|tempted to|might) (use|relapse|buy|go get some)(?: (again|tonight|right now|now))?(?:$| (lean|codeine|syrup)\b)|'
   r'(want|need) (some (lean|codeine|syrup)|lean|codeine|syrup)\b|'
@@ -85,7 +89,7 @@ final _feedback = RegExp(
 );
 
 final _urgent = RegExp(
-  r'\b(cant breathe|cannot breathe|trouble breathing|struggling to breathe|'
+  r'\b(cant breath(?:e)?|cannot breath(?:e)?|trouble breathing|struggling to breathe|'
   r'stopped breathing|breathing (?:really |very )?(slowly|slow|shallow)|'
   r'(?:slow|shallow|slow or shallow) breathing|(?:cant|barely) stay awake|'
   r'cant wake (up|him|her|them)|wont wake up|'

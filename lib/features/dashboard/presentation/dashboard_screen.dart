@@ -89,6 +89,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               lockArmed: recovery.peakHourLock,
             ),
           if (recovery.isRiskWindow) const SizedBox(height: 14),
+          const TellEntryButton(),
+          const SizedBox(height: 14),
           const PlanNowCard(),
           Text('THE COUNTER', style: eyebrowStyle.copyWith(color: cyan)),
           const SizedBox(height: 6),
@@ -386,8 +388,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 14),
-          const TellMeAnythingCard(),
         ],
       ),
     );

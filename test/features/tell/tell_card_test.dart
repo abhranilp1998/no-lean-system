@@ -80,6 +80,8 @@ void main() {
     expect(find.byKey(const ValueKey('tell-log-craving')), findsOneWidget);
     expect(find.byKey(const ValueKey('tell-log-relapse')), findsOneWidget);
     expect(recovery.events, isEmpty);
+    await say(t, 'I am craving pizza after work');
+    expect(queued, hasLength(1));
     await say(t, 'the notification button is broken');
     expect(find.textContaining('Saved for AP'), findsOneWidget);
     final notes = await FeedbackStore().load();

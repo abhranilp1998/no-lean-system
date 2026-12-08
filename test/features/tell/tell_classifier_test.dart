@@ -52,6 +52,8 @@ void main() {
     expect(mixed.useType, RelapseType.benzo);
     expect(mixed.hoursAgo, 1);
     expect(k('Drank lean then took clonazepam'), TellKind.mixedUse);
+    expect(k('ngl took Xanax beer an hour ago'), TellKind.mixedUse);
+    expect(k('my friend took Xanax with beer'), TellKind.other);
     expect(
       classifyTell('Had codeine with vodka. No Xanax.').useType,
       RelapseType.leanPlusAlcohol,
@@ -74,6 +76,7 @@ void main() {
   test('urgent symptoms take priority even alongside a denied use', () {
     expect(k("I didn't take anything and I can't breathe"), TellKind.urgent);
     expect(k('Took codeine and can barely stay awake'), TellKind.urgent);
+    expect(k('took codeine cant breath'), TellKind.urgent);
     expect(k('No trouble breathing, just craving'), TellKind.aboutToUse);
     expect(k("I don't want to die. I'm tired."), TellKind.condition);
   });
@@ -84,6 +87,9 @@ void main() {
     expect(strong.intensity, 9);
     expect(strong.strongUrge, isTrue);
     expect(strong.purchase, isFalse);
+    expect(classifyTell('9 outta 10 wanna use').intensity, 9);
+    expect(k('Craving pizza after work'), TellKind.other);
+    expect(k('I had an urge to buy a jacket'), TellKind.other);
     expect(classifyTell("Craving 9/10 didn't use yet").strongUrge, isTrue);
     final low = classifyTell('Craving 4 out of 10, thinking of buying lean');
     expect(low.intensity, 4);
