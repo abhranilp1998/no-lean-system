@@ -8,12 +8,18 @@ import '../../../../core/widgets/glass_card.dart';
 import '../../../recovery/application/recovery_controller.dart';
 import '../../../recovery/application/recovery_provider.dart';
 import '../../../recovery/domain/dose_units.dart';
+import '../../../recovery/domain/milestones.dart';
 import '../../../recovery/domain/recovery_event.dart';
 import '../../../recovery/domain/relapse_log_entry.dart';
+import '../../../recovery/domain/streak_wording.dart';
 import '../../../recovery/presentation/relapse_auth_dialog.dart';
+import '../../../recovery/presentation/relapse_log_sheet.dart';
+import '../../../recovery/domain/multi_day_log.dart';
 import '../../domain/history_projection.dart';
 import 'event_edit_dialog.dart';
+import 'urge_ride_label.dart';
 import 'history_record_facts.dart';
+import 'zone_resisted_label.dart';
 
 class EventTile extends ConsumerWidget {
   const EventTile({required this.event, super.key});
@@ -22,7 +28,10 @@ class EventTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final (label, icon, color) = _getEventDetails(event);
+    final (label, icon, color) =
+        zoneResistedDetails(event) ??
+        urgeRideDetails(event) ??
+        _getEventDetails(event);
 
     if (event.type == RecoveryEventType.relapse) {
       return _RelapseEventCard(
@@ -63,7 +72,19 @@ class EventTile extends ConsumerWidget {
                       : _formatDate(event.timestamp),
                   style: TextStyle(color: muted, fontSize: 11),
                 ),
-                if (event.metadata.isNotEmpty) ...[
+                if (zoneResistedDetails(event) != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'Stayed clean after the visit.',
+                    style: TextStyle(color: muted, fontSize: 12),
+                  ),
+                ] else if (urgeRideDetails(event) != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    'You stayed with it.',
+                    style: TextStyle(color: muted, fontSize: 12),
+                  ),
+                ] else if (event.metadata.isNotEmpty) ...[
                   const SizedBox(height: 8),
                   if (event.type == RecoveryEventType.settingsChange)
                     SettingsChangeFacts(event: event)
@@ -131,6 +152,11 @@ class EventTile extends ConsumerWidget {
       case RecoveryEventType.cleanCheckIn:
         return ('SAFE CHECK-IN', Icons.how_to_reg, toxic);
       case RecoveryEventType.milestone:
+        // A backdated relapse showed this one was never reached. Kept for
+        // the record, but it no longer counts.
+        if (!milestoneCounts(event)) {
+          return ('MILESTONE // CORRECTED', Icons.history, muted);
+        }
         return ('MILESTONE', Icons.emoji_events, Colors.amber);
       case RecoveryEventType.settingsChange:
         return ('SETTING CHANGED', Icons.tune, Colors.white54);
@@ -196,7 +222,7 @@ class _RelapseEventCard extends StatelessWidget {
         (dose == null || event.metadata['amountSource'] != 'parsed');
     final cost = event.metadata['cost'];
     final stress = event.metadata['stress'];
-    final streakLost = event.metadata['streakLost'];
+    final streakLabel = interruptedStreakLabel(event);
     final contextTags = switch (event.metadata['contextTags']) {
       final List values => values.whereType<String>().toList(),
       _ => const <String>[],
@@ -215,6 +241,8 @@ class _RelapseEventCard extends StatelessWidget {
         if (contextTags.isNotEmpty)
           'Context signals: ${contextTags.join(', ')}.',
         if (note?.isNotEmpty == true) 'Note: $note',
+        if (event.metadata[multiDayMetadataKey] == true)
+          'Logged later as part of several days.',
       ].join(' '),
       child: Container(
         decoration: BoxDecoration(
@@ -265,7 +293,7 @@ class _RelapseEventCard extends StatelessWidget {
                               ),
                             ),
                             const Spacer(),
-                            ExcludeSemantics(child: _ActionsMenu(event: event)),
+                            _ActionsMenu(event: event),
                           ],
                         ),
                         const SizedBox(height: 10),
@@ -329,10 +357,20 @@ class _RelapseEventCard extends StatelessWidget {
                                 icon: Icons.speed,
                                 label: 'STRESS $stress/5',
                               ),
-                            if (streakLost != null)
+                            if (event.metadata[multiDayMetadataKey] == true)
+                              const _RelapseFact(
+                                icon: Icons.date_range,
+                                label: 'LOGGED LATER',
+                              ),
+                            if (event.metadata['editedAt'] != null)
+                              const _RelapseFact(
+                                icon: Icons.edit_outlined,
+                                label: 'EDITED',
+                              ),
+                            if (streakLabel != null)
                               _RelapseFact(
                                 icon: Icons.timer_off_outlined,
-                                label: '$streakLost DAYS INTERRUPTED',
+                                label: streakLabel,
                               ),
                           ],
                         ),
@@ -406,6 +444,10 @@ class _MetadataView extends StatelessWidget {
               'zoneId',
               'plannedSeconds',
               'cravingId',
+              milestoneCorrectedKey,
+              milestoneCorrectedReasonKey,
+              milestoneCorrectedByKey,
+              streakLostRecordedKey,
             }.contains(e.key),
           )
           .map((e) {
@@ -445,6 +487,7 @@ class _ActionsMenu extends ConsumerWidget {
   final RecoveryEvent event;
 
   static bool isEditable(RecoveryEvent event) =>
+      event.type == RecoveryEventType.relapse ||
       event.type == RecoveryEventType.craving ||
       event.type == RecoveryEventType.sosComplete;
 
@@ -460,106 +503,118 @@ class _ActionsMenu extends ConsumerWidget {
     final isEditable = _ActionsMenu.isEditable(event);
     final canDelete = _ActionsMenu.canDelete(event);
 
-    return PopupMenuButton<String>(
-      icon: const Icon(Icons.more_vert, color: muted, size: 20),
-      color: panelRaised,
-      itemBuilder: (context) => [
-        if (isEditable)
-          const PopupMenuItem(
-            value: 'edit',
-            child: Row(
-              children: [
-                Icon(Icons.edit, color: cyan, size: 18),
-                SizedBox(width: 8),
-                Text('Edit Metadata', style: TextStyle(color: Colors.white)),
-              ],
-            ),
-          ),
-        if (canDelete)
-          const PopupMenuItem(
-            value: 'delete',
-            child: Row(
-              children: [
-                Icon(Icons.delete, color: red, size: 18),
-                SizedBox(width: 8),
-                Text('Delete Event', style: TextStyle(color: Colors.white)),
-              ],
-            ),
-          ),
-      ],
-      onSelected: (val) async {
-        try {
-          if (val == 'delete') {
-            final confirm = await showDialog<bool>(
-              context: context,
-              builder: (ctx) => AlertDialog(
-                backgroundColor: panelRaised,
-                title: const Text(
-                  'Delete Event',
-                  style: TextStyle(color: Colors.white),
-                ),
-                content: const Text(
-                  'Are you sure? This may permanently alter your computed progress stats.',
-                  style: TextStyle(color: Colors.white70),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx, false),
-                    child: const Text('CANCEL', style: TextStyle(color: muted)),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx, true),
-                    child: const Text('DELETE', style: TextStyle(color: red)),
-                  ),
+    // Its own semantics node, so screen readers and UI automation can reach
+    // the menu even inside a tile that announces itself as one summary.
+    return Semantics(
+      container: true,
+      child: PopupMenuButton<String>(
+        tooltip: 'Entry options',
+        icon: const Icon(Icons.more_vert, color: muted, size: 20),
+        color: panelRaised,
+        itemBuilder: (context) => [
+          if (isEditable)
+            const PopupMenuItem(
+              value: 'edit',
+              child: Row(
+                children: [
+                  Icon(Icons.edit, color: cyan, size: 18),
+                  SizedBox(width: 8),
+                  Text('Edit', style: TextStyle(color: Colors.white)),
                 ],
               ),
-            );
-            if (confirm == true) {
-              final recovery = ref.read(recoveryProvider);
-              var result = await recovery.deleteEvent(id: event.id);
-              if (result == ProtectedActionResult.authenticationRequired &&
-                  context.mounted) {
-                final pin = await showRelapsePinDialog(
-                  context,
-                  actionLabel: 'AUTHORIZE DELETE',
-                );
-                if (pin == null) return;
-                result = await recovery.deleteEvent(
-                  id: event.id,
-                  pin: pin,
-                  tryBiometrics: false,
-                );
-              }
-              if (result != ProtectedActionResult.completed &&
-                  context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      result == ProtectedActionResult.lockedOut
-                          ? result.failureMessage
-                          : 'Authentication failed. History was not changed.',
-                    ),
-                    backgroundColor: red,
+            ),
+          if (canDelete)
+            const PopupMenuItem(
+              value: 'delete',
+              child: Row(
+                children: [
+                  Icon(Icons.delete, color: red, size: 18),
+                  SizedBox(width: 8),
+                  Text('Delete Event', style: TextStyle(color: Colors.white)),
+                ],
+              ),
+            ),
+        ],
+        onSelected: (val) async {
+          try {
+            if (val == 'delete') {
+              final confirm = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  backgroundColor: panelRaised,
+                  title: const Text(
+                    'Delete Event',
+                    style: TextStyle(color: Colors.white),
                   ),
-                );
+                  content: const Text(
+                    'Are you sure? This may permanently alter your computed progress stats.',
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: const Text(
+                        'CANCEL',
+                        style: TextStyle(color: muted),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: const Text('DELETE', style: TextStyle(color: red)),
+                    ),
+                  ],
+                ),
+              );
+              if (confirm == true) {
+                final recovery = ref.read(recoveryProvider);
+                var result = await recovery.deleteEvent(id: event.id);
+                if (result == ProtectedActionResult.authenticationRequired &&
+                    context.mounted) {
+                  final pin = await showRelapsePinDialog(
+                    context,
+                    actionLabel: 'AUTHORIZE DELETE',
+                  );
+                  if (pin == null) return;
+                  result = await recovery.deleteEvent(
+                    id: event.id,
+                    pin: pin,
+                    tryBiometrics: false,
+                  );
+                }
+                if (result != ProtectedActionResult.completed &&
+                    context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        result == ProtectedActionResult.lockedOut
+                            ? result.failureMessage
+                            : 'Authentication failed. History was not changed.',
+                      ),
+                      backgroundColor: red,
+                    ),
+                  );
+                }
               }
+            } else if (val == 'edit' &&
+                event.type == RecoveryEventType.relapse) {
+              await showRelapseEditSheet(context, event);
+            } else if (val == 'edit') {
+              await showDialog(
+                context: context,
+                builder: (ctx) => EventEditDialog(event: event),
+              );
             }
-          } else if (val == 'edit') {
-            await showDialog(
-              context: context,
-              builder: (ctx) => EventEditDialog(event: event),
-            );
+          } catch (_) {
+            if (context.mounted) {
+              AppNotice.show(
+                context,
+                'History could not be changed. Please try again.',
+                type: AppNoticeType.error,
+              );
+            }
           }
-        } catch (_) {
-          if (context.mounted) {
-            AppNotice.show(
-              context,
-              'History could not be changed. Please try again.',
-              type: AppNoticeType.error,
-            );
-          }
-        }
-      },
+        },
+      ),
     );
   }
 }

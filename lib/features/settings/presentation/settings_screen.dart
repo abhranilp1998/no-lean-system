@@ -1,16 +1,19 @@
 import '../../../core/layout/tab_layout.dart';
+
 import 'package:flutter/material.dart';
 
+import '../../recovery/domain/daily_check_in.dart';
 import '../../recovery/domain/mixing_safety_net.dart';
+import 'check_in_time_picker.dart';
 
 import '../../widgets/presentation/widgets_screen.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../../core/services/feedback_preferences.dart';
 import '../../../core/services/save_action.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/brand_header.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../app_lock/application/app_lock_providers.dart';
@@ -18,15 +21,21 @@ import '../../app_lock/domain/locked_app.dart';
 import '../../app_lock/presentation/app_lock_settings_screen.dart';
 import '../../app_lock/services/app_lock_gateway.dart';
 import '../../recovery/application/recovery_provider.dart';
+import '../../recovery/domain/craving_peak.dart';
 import '../services/biometric_service.dart';
 import '../services/recovery_export_service.dart';
 import 'settings_dialogs.dart';
 import 'trusted_contact_dialog.dart';
 import 'widgets/settings_controls.dart';
+import '../../dates/presentation/high_risk_dates_screen.dart';
 import '../../zones/presentation/zones_screen.dart';
 import '../../timeline/presentation/timeline_screen.dart';
 import '../../timeline/domain/history_projection.dart';
 import '../../recovery/domain/dose_units.dart';
+import '../../recovery/domain/risk_window.dart';
+import '../../report/presentation/doctor_report_screen.dart';
+import '../../reflection/presentation/reflection_common.dart';
+import '../../reflection/presentation/reflection_hub_screen.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -75,11 +84,37 @@ class SettingsScreen extends ConsumerWidget {
               onTap: () => showReminderDialog(context, ref),
             ),
             SettingAction(
+              icon: Icons.psychology_alt_outlined,
+              title: 'Self-reflection',
+              subtitle:
+                  'Tone, nightly reminder, own words, notes from your friend',
+              color: cyan,
+              onTap: () async {
+                if (await authorizeReflectionAccess(context, ref) &&
+                    context.mounted) {
+                  await ReflectionSettingsScreen.open(context);
+                }
+              },
+            ),
+            SettingAction(
               icon: Icons.payments_outlined,
-              title: 'Average daily spend',
-              subtitle: '${money(recovery.dailySpend)} per day',
+              title: 'Typical spend & money saved',
+              subtitle: recovery.dailySpend > 0
+                  ? '${recovery.currency.format(recovery.dailySpend)} a usual day'
+                        '${recovery.savingsGoal != null ? ' // ${recovery.savingsGoal!.name}' : ''}'
+                  : 'Set a usual day to count money kept',
               color: toxic,
               onTap: () => showSpendDialog(context, ref),
+            ),
+            SettingAction(
+              icon: Icons.savings_outlined,
+              title: 'Savings goal',
+              subtitle: recovery.savingsGoal == null
+                  ? 'Optional jar — name, target, photo'
+                  : '${recovery.savingsGoal!.name} // '
+                        '${recovery.currency.format(recovery.savingsGoal!.target)}',
+              color: cyan,
+              onTap: () => showSavingsGoalDialog(context, ref),
             ),
             SettingAction(
               key: const ValueKey('settings-bottle-size'),
@@ -104,6 +139,15 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: 'Every event, spreadsheet-ready // read-only copy',
               color: toxic,
               onTap: () => exportRecoveryCsv(context, recovery),
+            ),
+            SettingAction(
+              key: const ValueKey('settings-doctor-report'),
+              icon: Icons.picture_as_pdf_outlined,
+              title: 'Doctor summary (PDF)',
+              subtitle:
+                  'Made on this phone // saved or shared only when you tap',
+              color: cyan,
+              onTap: () => DoctorReportScreen.open(context),
             ),
             SettingAction(
               icon: Icons.download_outlined,
@@ -198,7 +242,7 @@ class SettingsScreen extends ConsumerWidget {
             SettingAction(
               icon: Icons.contact_emergency,
               title: 'Trusted contact',
-              subtitle: 'Emergency dial during SOS',
+              subtitle: 'Call or hold-to-text from SOS',
               color: cyan,
               onTap: () => showTrustedContactDialog(context, ref),
             ),
@@ -210,6 +254,19 @@ class SettingsScreen extends ConsumerWidget {
                   '${(ref.watch(mixingSafetyNetProvider).valueOrNull ?? defaultMixingSafetyNet).label} // after a mixed or risky dose',
               color: red,
               onTap: () => _pickMixingNet(context, ref),
+            ),
+            SettingToggle(
+              key: const ValueKey('settings-swap-watch'),
+              title: 'Substance swap watch',
+              subtitle: recovery.swapWatchEnabled
+                  ? 'On // a gentle note when lean days drop but another substance rises'
+                  : 'Off // the dashboard card stays hidden',
+              value: recovery.swapWatchEnabled,
+              color: cyan,
+              onChanged: (value) => saveAction(
+                context,
+                () => ref.read(recoveryProvider).setSwapWatchEnabled(value),
+              ),
             ),
             SettingAction(
               icon: Icons.schedule,
@@ -229,6 +286,45 @@ class SettingsScreen extends ConsumerWidget {
               color: purple,
               onTap: () => showQuietHoursDialog(context, ref),
             ),
+            SettingToggle(
+              key: const ValueKey('settings-daily-check-in'),
+              title: 'Daily check-in',
+              subtitle: dailyCheckInSubtitle(
+                enabled: recovery.dailyCheckIn,
+                minutes: recovery.dailyCheckInMinutes,
+                prefs: recovery.notificationPrefs,
+              ),
+              value: recovery.dailyCheckIn,
+              color: cyan,
+              onChanged: (value) => saveAction(
+                context,
+                () => ref
+                    .read(recoveryProvider)
+                    .setSetting('dailyCheckIn', value),
+              ),
+            ),
+            if (recovery.dailyCheckIn)
+              SettingAction(
+                key: const ValueKey('settings-check-in-time'),
+                icon: Icons.access_time,
+                title: 'Check-in time',
+                subtitle:
+                    '${RiskWindow.formatMinutes(recovery.dailyCheckInMinutes)} // tap to change',
+                color: cyan,
+                onTap: () async {
+                  final minutes = await pickCheckInTime(
+                    context,
+                    recovery.dailyCheckInMinutes,
+                  );
+                  if (minutes == null || !context.mounted) return;
+                  await saveAction(
+                    context,
+                    () => ref
+                        .read(recoveryProvider)
+                        .setSetting('dailyCheckInMinutes', minutes),
+                  );
+                },
+              ),
             SettingAction(
               key: const ValueKey('settings-danger-zones'),
               icon: Icons.dangerous_outlined,
@@ -289,6 +385,19 @@ class SettingsScreen extends ConsumerWidget {
               ),
             ),
             SettingToggle(
+              key: const ValueKey('settings-weekly-recap'),
+              title: 'Weekly recap',
+              subtitle: recovery.weeklyRecapNotify
+                  ? 'Sunday evening, never in quiet hours // text carries no numbers'
+                  : 'Off // you can still read your week on Progress',
+              value: recovery.weeklyRecapNotify,
+              color: toxic,
+              onChanged: (value) => saveAction(
+                context,
+                () => ref.read(recoveryProvider).updateWeeklyRecapNotify(value),
+              ),
+            ),
+            SettingToggle(
               title: 'Risk-window reminders',
               subtitle:
                   'Strong ${recovery.riskWindow.label} interrupts using your risk data',
@@ -301,6 +410,27 @@ class SettingsScreen extends ConsumerWidget {
                     .setSetting('riskReminders', value),
               ),
             ),
+            SettingToggle(
+              key: const Key('high-risk-reminders-toggle-settings'),
+              title: 'High-risk date reminders',
+              subtitle:
+                  'A plan nudge three days before festivals, your dates, and payday. On by default.',
+              value: recovery.highRiskDateReminders,
+              color: cyan,
+              onChanged: (value) => saveAction(
+                context,
+                () =>
+                    ref.read(recoveryProvider).setHighRiskDateReminders(value),
+              ),
+            ),
+            SettingAction(
+              key: const Key('high-risk-dates-settings'),
+              icon: Icons.event_note_outlined,
+              title: 'High-risk dates',
+              subtitle: 'Festivals, your dates, payday, and a harder weekday',
+              color: cyan,
+              onTap: () => HighRiskDatesScreen.open(context),
+            ),
             if (recovery.riskReminders)
               SettingAction(
                 icon: Icons.alarm_on,
@@ -310,6 +440,22 @@ class SettingsScreen extends ConsumerWidget {
                 color: red,
                 onTap: () => requestExactAlertTiming(context, ref),
               ),
+            SettingToggle(
+              key: const ValueKey('settings-craving-peak'),
+              title: 'Craving-peak heads-up',
+              subtitle: cravingPeakSettingSubtitle(
+                enabled: recovery.cravingPeakHeadsUp,
+                insight: recovery.cravingPeakInsight,
+              ),
+              value: recovery.cravingPeakHeadsUp,
+              color: red,
+              onChanged: (value) => saveAction(
+                context,
+                () => ref
+                    .read(recoveryProvider)
+                    .setSetting('cravingPeakHeadsUp', value),
+              ),
+            ),
             SettingToggle(
               title: 'Relapse lock',
               subtitle: recovery.requirePinAfterRelapse
@@ -380,10 +526,10 @@ class SettingsScreen extends ConsumerWidget {
               ),
             SettingToggle(
               key: const ValueKey('settings-hide-sensitive'),
-              title: 'Hide sensitive content',
+              title: 'Private notifications',
               subtitle: recovery.notificationPrefs.hideSensitive
-                  ? 'Notifications read "Reminder" // no recovery wording'
-                  : 'Notifications show full text // lock screen still redacted',
+                  ? 'Every alert says "Reminder" // lock screen too // no recovery wording'
+                  : 'Notifications show full text // lock screen still redacts if the phone hides them',
               value: recovery.notificationPrefs.hideSensitive,
               color: cyan,
               onChanged: (value) => saveAction(

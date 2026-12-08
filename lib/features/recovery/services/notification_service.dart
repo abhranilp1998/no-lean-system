@@ -4,15 +4,24 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../reflection/domain/own_words.dart'
+    show planReminderFirstId, planReminderLastId;
+import '../domain/daily_check_in.dart';
+import '../../recap/domain/weekly_recap_schedule.dart';
 import '../domain/use_check.dart';
+
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../../core/theme/app_theme.dart';
-import '../../zones/domain/zone_entry_recency.dart';
+import '../domain/notification_copy.dart';
+import '../domain/craving_peak.dart';
+import '../../dates/domain/high_risk_dates.dart';
 import '../domain/notification_policy.dart';
+import '../../dashboard/domain/rough_day.dart';
 import '../domain/risk_alert_plan.dart';
 import '../domain/risk_window.dart';
+import 'daily_check_in_background.dart';
 
 /// Monochrome status-bar icon (`res/drawable/ic_stat_no_lean.xml`). Android
 /// draws small icons from alpha only, and the name is resolved at runtime, so
@@ -65,6 +74,8 @@ class NotificationService {
           );
           if (action != null) _actionStreamController.add(action);
         },
+        // Okay / Used on the daily check-in run here without opening the app.
+        onDidReceiveBackgroundNotificationResponse: dailyCheckInBackground,
       );
       _initialized = true;
     }
@@ -129,15 +140,19 @@ class NotificationService {
           scheduled = scheduled.add(const Duration(days: 1));
         }
         // Risk-window alerts are critical: quiet hours never mute them.
-        final text = prefs.textFor(alert.title, alert.body);
+        final surface = riskWindowSurface(
+          prefs: prefs,
+          alert: alert,
+          riskWindow: riskWindow,
+        );
         final mode = await scheduleWithExactFallback(
           exactAllowed: exactAllowed,
           schedule: (mode) => _plugin.zonedSchedule(
             alert.id,
-            text.title,
-            text.body,
+            surface.title,
+            surface.body,
             scheduled,
-            _details(alert, riskWindow, text),
+            _details(surface),
             androidScheduleMode: mode,
             matchDateTimeComponents: DateTimeComponents.time,
           ),
@@ -149,69 +164,50 @@ class NotificationService {
     }
   }
 
-  NotificationDetails _details(
-    RiskAlert alert,
-    RiskWindow riskWindow,
-    NotificationText text,
-  ) => NotificationDetails(
-    android: AndroidNotificationDetails(
-      'risk_window_v2',
-      'NO LEAN risk window',
-      channelDescription:
-          'High-visibility recovery interrupts during your configured risk window',
-      importance: Importance.max,
-      priority: Priority.high,
-      color: red,
-      colorized: !prefs.hideSensitive,
-      enableLights: true,
-      ledColor: cyan,
-      enableVibration: true,
-      playSound: true,
-      visibility: lockScreenVisibility,
-      category: AndroidNotificationCategory.reminder,
-      ticker: neutralNotificationText.title,
-      subText: prefs.hideSensitive ? null : riskWindow.label,
-      styleInformation: BigTextStyleInformation(
-        text.body,
-        contentTitle: text.title,
-      ),
-      actions: [
-        AndroidNotificationAction(
-          'action_sos',
-          prefs.label('OPEN SOS', 'OPEN'),
-          showsUserInterface: true,
-          cancelNotification: true,
+  NotificationDetails _details(NotificationSurface surface) =>
+      NotificationDetails(
+        android: androidDetailsFor(
+          surface,
+          color: red,
+          colorized: !surface.hideSensitive,
+          enableLights: true,
+          ledColor: cyan,
         ),
-        if (alert.kind == RiskAlertKind.preWindow)
-          AndroidNotificationAction(
-            'action_code',
-            prefs.label('CODE INSTEAD', 'START TASK'),
-            showsUserInterface: true,
-            cancelNotification: true,
-          )
-        else
-          AndroidNotificationAction(
-            'action_safe',
-            prefs.label('I\'M SAFE', 'OK'),
-            showsUserInterface: true,
-            cancelNotification: true,
-          ),
-        AndroidNotificationAction(
-          'action_crave',
-          prefs.label('LOG CRAVING', 'LOG'),
-          showsUserInterface: true,
-          cancelNotification: true,
-        ),
-      ],
-    ),
-  );
+      );
 
-  /// Every notification is VISIBILITY_PRIVATE: on lock screens set to hide
-  /// sensitive content, Android shows its own neutral public version (app
-  /// name + "Contents hidden"). flutter_local_notifications 19.5 cannot set a
-  /// custom publicVersion, so "hide sensitive content" additionally makes the
-  /// posted title, body and action labels neutral everywhere.
+  /// Default lock-screen visibility when private notifications are off:
+  /// Android redacts the content on lock screens set to hide sensitive
+  /// notifications. When private notifications are on, each post uses
+  /// [NotificationVisibility.public] because the wording is already
+  /// neutral, so the lock screen shows "Reminder" instead of
+  /// "Contents hidden". flutter_local_notifications 19.5 cannot set a
+  /// custom publicVersion.
   static const lockScreenVisibility = NotificationVisibility.private;
+
+  /// Rewrites every channel's visible name and description to match
+  /// [prefs], and refreshes a pending use-check so it does not fire with
+  /// the old wording. Risk-window alerts are rescheduled by the
+  /// controller when the setting changes.
+  Future<void> applyPrivacy() async {
+    try {
+      await _initialize(requestPermission: false);
+      final hide = prefs.hideSensitive;
+      for (final channel in NotificationChannels.all) {
+        await _android?.createNotificationChannel(
+          AndroidNotificationChannel(
+            channel.id,
+            channel.name(hide),
+            description: channel.description(hide),
+            importance: importanceFor(channel.importance),
+          ),
+        );
+      }
+      final check = await peekPendingUseCheck();
+      if (check != null) await scheduleUseCheck(check);
+    } catch (_) {
+      // Channel updates must never block the setting itself.
+    }
+  }
 
   bool _launchActionTaken = false;
 
@@ -246,59 +242,20 @@ class NotificationService {
   }) async {
     // Zone alerts are critical: quiet hours never mute them.
     final policy = prefs ?? this.prefs;
-    final text = policy.textFor(title, body);
+    final surface = dangerZoneSurface(prefs: policy, title: title, body: body);
     try {
       await _initialize(requestPermission: false);
       await _plugin.show(
         zoneAlertId,
-        text.title,
-        text.body,
+        surface.title,
+        surface.body,
         payload: zoneAlertPayload,
         NotificationDetails(
-          android: AndroidNotificationDetails(
-            'danger_zone_v1',
-            'NO LEAN danger zones',
-            channelDescription:
-                'Interrupts when you enter a place you marked as a danger zone',
-            importance: Importance.max,
-            priority: Priority.max,
+          android: androidDetailsFor(
+            surface,
             color: red,
             colorized: !policy.hideSensitive,
-            enableVibration: true,
-            playSound: true,
             fullScreenIntent: true,
-            visibility: lockScreenVisibility,
-            category: AndroidNotificationCategory.reminder,
-            ticker: neutralNotificationText.title,
-            styleInformation: BigTextStyleInformation(
-              text.body,
-              contentTitle: text.title,
-            ),
-            actions: [
-              AndroidNotificationAction(
-                'action_sos',
-                policy.label('OPEN SOS', 'OPEN'),
-                showsUserInterface: true,
-                cancelNotification: true,
-              ),
-              AndroidNotificationAction(
-                'action_crave',
-                policy.label('LOG CRAVING', 'LOG'),
-                showsUserInterface: true,
-                cancelNotification: true,
-              ),
-              AndroidNotificationAction(
-                'action_locate',
-                policy.label('LOCATE ME', 'CHECK'),
-                showsUserInterface: true,
-                cancelNotification: true,
-              ),
-              AndroidNotificationAction(
-                'action_zone_exit',
-                policy.label('I\'M LEAVING', 'DISMISS'),
-                cancelNotification: true,
-              ),
-            ],
           ),
         ),
       );
@@ -327,18 +284,18 @@ class NotificationService {
   }) async {
     try {
       await _initialize(requestPermission: true);
+      final surface = positionStatusSurface(
+        prefs: prefs,
+        title: title,
+        body: body,
+      );
       await _plugin.show(
         positionStatusId,
-        title,
-        body,
+        surface.title,
+        surface.body,
         NotificationDetails(
-          android: AndroidNotificationDetails(
-            'position_status_v1',
-            'Position status',
-            channelDescription:
-                'Quiet, always-on position indicator while NO LEAN is open',
-            importance: Importance.low,
-            priority: Priority.low,
+          android: androidDetailsFor(
+            surface,
             ongoing: true,
             autoCancel: false,
             onlyAlertOnce: true,
@@ -347,12 +304,7 @@ class NotificationService {
             enableVibration: false,
             showWhen: false,
             timeoutAfter: positionStatusTimeout.inMilliseconds,
-            visibility: lockScreenVisibility,
             category: AndroidNotificationCategory.status,
-            styleInformation: BigTextStyleInformation(
-              body,
-              contentTitle: title,
-            ),
           ),
         ),
       );
@@ -373,6 +325,59 @@ class NotificationService {
     }
   }
 
+  /// Daily one-tap check-in at [minutes] after midnight. Non-critical: when
+  /// that clock time is inside quiet hours nothing is scheduled (it is not
+  /// shifted). [usedOpensApp] is set while the relapse lock is on, so Used
+  /// opens the app and the lock can ask instead of logging in the background.
+  /// Returns whether it was scheduled.
+  Future<bool> scheduleDailyCheckIn({
+    required int minutes,
+    required bool usedOpensApp,
+  }) async {
+    await cancelDailyCheckIn();
+    if (checkInInQuietHours(prefs, minutes)) return false;
+    try {
+      await _initialize(requestPermission: true);
+      final surface = dailyCheckInSurface(
+        prefs: prefs,
+        usedOpensApp: usedOpensApp,
+      );
+      final now = tz.TZDateTime.now(tz.local);
+      var when = tz.TZDateTime(
+        tz.local,
+        now.year,
+        now.month,
+        now.day,
+        minutes ~/ 60,
+        minutes % 60,
+      );
+      if (!when.isAfter(now)) when = when.add(const Duration(days: 1));
+      await scheduleWithExactFallback(
+        exactAllowed: await exactAlarmsAllowed(),
+        schedule: (mode) => _plugin.zonedSchedule(
+          dailyCheckInId,
+          surface.title,
+          surface.body,
+          when,
+          NotificationDetails(android: androidDetailsFor(surface)),
+          androidScheduleMode: mode,
+          matchDateTimeComponents: DateTimeComponents.time,
+        ),
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> cancelDailyCheckIn() async {
+    try {
+      await _plugin.cancel(dailyCheckInId);
+    } catch (_) {
+      // Optional on tests and unsupported platforms.
+    }
+  }
+
   static const codeTimerId = 700;
 
   /// Non-critical: tells the user a Code Instead block ended while the app
@@ -386,10 +391,7 @@ class NotificationService {
       await cancelCodeTimer();
       return false;
     }
-    final text = prefs.textFor(
-      'CODE BLOCK DONE',
-      'Time is up on: $task Log how it went, or start another block.',
-    );
+    final surface = codeTimerSurface(prefs: prefs, task: task);
     try {
       await _initialize(requestPermission: true);
       final when = tz.TZDateTime.from(endsAt, tz.local);
@@ -397,21 +399,10 @@ class NotificationService {
         exactAllowed: await exactAlarmsAllowed(),
         schedule: (mode) => _plugin.zonedSchedule(
           codeTimerId,
-          text.title,
-          text.body,
+          surface.title,
+          surface.body,
           when,
-          NotificationDetails(
-            android: AndroidNotificationDetails(
-              'code_timer_v1',
-              'NO LEAN focus timer',
-              channelDescription: 'Tells you when a Code Instead block ends',
-              importance: Importance.defaultImportance,
-              priority: Priority.defaultPriority,
-              visibility: lockScreenVisibility,
-              category: AndroidNotificationCategory.reminder,
-              ticker: neutralNotificationText.title,
-            ),
-          ),
+          NotificationDetails(android: androidDetailsFor(surface)),
           androidScheduleMode: mode,
         ),
       );
@@ -435,55 +426,26 @@ class NotificationService {
   /// (A) "Did you use?" with YES / NO / LATER. The trigger is kept in prefs
   /// so a tapped action (which carries no payload) can prefill the logger.
   Future<bool> scheduleUseCheck(UseCheck check, {DateTime? at}) async {
-    final due = at ?? check.dueAt;
+    var due = at ?? check.dueAt;
     final store = await SharedPreferences.getInstance();
     await store.setString(useCheckPrefsKey, check.encode());
+    // A visit imported late can already be past due: ask in a few seconds
+    // rather than scheduling into the past.
+    final soonest = DateTime.now().add(const Duration(seconds: 10));
+    if (due.isBefore(soonest)) due = soonest;
+    // Non-critical: muted in quiet hours. The in-app card still waits.
     if (!prefs.allows(NotificationKind.cravingCheck, due)) return false;
-    final text = prefs.textFor(
-      'DID YOU USE?',
-      '${check.trigger.body} Did you use? Either answer is OK.',
-    );
+    final surface = useCheckSurface(prefs: prefs, check: check);
     try {
       await _initialize(requestPermission: true);
       await scheduleWithExactFallback(
         exactAllowed: await exactAlarmsAllowed(),
         schedule: (mode) => _plugin.zonedSchedule(
           useCheckId,
-          text.title,
-          text.body,
+          surface.title,
+          surface.body,
           tz.TZDateTime.from(due, tz.local),
-          NotificationDetails(
-            android: AndroidNotificationDetails(
-              'use_check_v1',
-              'NO LEAN follow-up check-in',
-              channelDescription: 'Asks "did you use?" after a risky moment',
-              importance: Importance.defaultImportance,
-              priority: Priority.defaultPriority,
-              visibility: lockScreenVisibility,
-              category: AndroidNotificationCategory.reminder,
-              ticker: neutralNotificationText.title,
-              actions: [
-                AndroidNotificationAction(
-                  'action_use_yes',
-                  prefs.label('YES', 'YES'),
-                  showsUserInterface: true,
-                  cancelNotification: true,
-                ),
-                AndroidNotificationAction(
-                  'action_use_no',
-                  prefs.label('NO', 'NO'),
-                  showsUserInterface: true,
-                  cancelNotification: true,
-                ),
-                AndroidNotificationAction(
-                  'action_use_later',
-                  prefs.label('LATER', 'LATER'),
-                  showsUserInterface: true,
-                  cancelNotification: true,
-                ),
-              ],
-            ),
-          ),
+          NotificationDetails(android: androidDetailsFor(surface)),
           androidScheduleMode: mode,
         ),
       );
@@ -504,6 +466,18 @@ class NotificationService {
   ]) {
     if (actionId != null && actionId.isNotEmpty) return actionId;
     if (payload == zoneAlertPayload) return 'action_zone_open';
+    if (payload == reflectionPayload) return reflectionOpenAction;
+    if (payload == logLaterPayload || notificationId == logLaterId) {
+      return logLaterOpenAction;
+    }
+    if (payload != null && payload.startsWith(highRiskPayloadPrefix)) {
+      return '$highRiskPlanAction${payload.substring(highRiskPayloadPrefix.length)}';
+    }
+    if (notificationId != null &&
+        notificationId >= highRiskDateIdStart &&
+        notificationId <= highRiskDateIdEnd) {
+      return highRiskPlanAction;
+    }
     return notificationId == useCheckId ? useCheckOpenAction : null;
   }
 
@@ -544,41 +518,17 @@ class NotificationService {
     var scheduled = 0;
     for (var i = 0; i < zoneFollowUpIds.length; i++) {
       final at = enteredAt.add(zoneFollowUpDelays[i]);
-      final text = zoneFollowUpText(prefs, i);
+      final surface = zoneFollowUpSurface(prefs: prefs, index: i);
       try {
         await _initialize(requestPermission: true);
         await scheduleWithExactFallback(
           exactAllowed: await exactAlarmsAllowed(),
           schedule: (mode) => _plugin.zonedSchedule(
             zoneFollowUpIds[i],
-            text.title,
-            text.body,
+            surface.title,
+            surface.body,
             tz.TZDateTime.from(at, tz.local),
-            NotificationDetails(
-              android: AndroidNotificationDetails(
-                'zone_followup_v1',
-                'NO LEAN check-ins',
-                channelDescription: 'Checks on you after a danger zone',
-                importance: Importance.high,
-                priority: Priority.high,
-                visibility: lockScreenVisibility,
-                category: AndroidNotificationCategory.reminder,
-                ticker: neutralNotificationText.title,
-                actions: [
-                  AndroidNotificationAction(
-                    'action_safe',
-                    prefs.label('I\'M OK', 'OK'),
-                    cancelNotification: true,
-                  ),
-                  AndroidNotificationAction(
-                    'action_sos',
-                    prefs.label('OPEN SOS', 'OPEN'),
-                    showsUserInterface: true,
-                    cancelNotification: true,
-                  ),
-                ],
-              ),
-            ),
+            NotificationDetails(android: androidDetailsFor(surface)),
             androidScheduleMode: mode,
           ),
         );
@@ -589,6 +539,9 @@ class NotificationService {
   }
 
   static const cravingCheckId = 710;
+  // 750 is the rough-day log-later nudge (#34).
+  static const swapWatchId =
+      790; // 750 = log-later (#34), 760–775 = high-risk dates (#41)
 
   /// Delay before the craving recheck prompt.
   static const cravingCheckDelay = Duration(minutes: 15);
@@ -601,46 +554,17 @@ class NotificationService {
       await cancelCravingCheck();
       return false;
     }
-    final text = prefs.textFor(
-      'CRAVING RECHECK',
-      '15 minutes on. Rate it again: did it pass, ease or grow?',
-    );
+    final surface = cravingCheckSurface(prefs: prefs);
     try {
       await _initialize(requestPermission: true);
       await scheduleWithExactFallback(
         exactAllowed: await exactAlarmsAllowed(),
         schedule: (mode) => _plugin.zonedSchedule(
           cravingCheckId,
-          text.title,
-          text.body,
+          surface.title,
+          surface.body,
           tz.TZDateTime.from(at, tz.local),
-          NotificationDetails(
-            android: AndroidNotificationDetails(
-              'craving_check_v1',
-              'NO LEAN craving recheck',
-              channelDescription:
-                  'Asks how a logged craving is going 15 minutes later',
-              importance: Importance.defaultImportance,
-              priority: Priority.defaultPriority,
-              visibility: lockScreenVisibility,
-              category: AndroidNotificationCategory.reminder,
-              ticker: neutralNotificationText.title,
-              actions: [
-                AndroidNotificationAction(
-                  'action_recheck',
-                  prefs.label('RATE IT NOW', 'OPEN'),
-                  showsUserInterface: true,
-                  cancelNotification: true,
-                ),
-                AndroidNotificationAction(
-                  'action_used',
-                  prefs.label('I USED', 'LOG'),
-                  showsUserInterface: true,
-                  cancelNotification: true,
-                ),
-              ],
-            ),
-          ),
+          NotificationDetails(android: androidDetailsFor(surface)),
           androidScheduleMode: mode,
         ),
       );
@@ -658,6 +582,157 @@ class NotificationService {
     }
   }
 
+  static const weeklyRecapId = 780;
+
+  /// Optional weekly recap, repeating on [slot]'s weekday and time. Text is
+  /// number-free and substance-free; private notifications make it the
+  /// standard neutral reminder. Returns whether it was scheduled.
+  Future<bool> scheduleWeeklyRecap(WeeklyRecapSlot slot) async {
+    final at = nextWeeklyOccurrence(DateTime.now(), slot);
+    if (!prefs.allows(NotificationKind.weeklyRecap, at)) {
+      await cancelWeeklyRecap();
+      return false;
+    }
+    final text = prefs.textFor(
+      weeklyRecapNotificationTitle,
+      weeklyRecapNotificationBody,
+    );
+    try {
+      await _initialize(requestPermission: true);
+      await scheduleWithExactFallback(
+        exactAllowed: await exactAlarmsAllowed(),
+        schedule: (mode) => _plugin.zonedSchedule(
+          weeklyRecapId,
+          text.title,
+          text.body,
+          tz.TZDateTime.from(at, tz.local),
+          NotificationDetails(
+            android: AndroidNotificationDetails(
+              'weekly_recap_v1',
+              'NO LEAN weekly recap',
+              channelDescription: 'A weekly look back, once a week',
+              importance: Importance.defaultImportance,
+              priority: Priority.defaultPriority,
+              visibility: lockScreenVisibility,
+              category: AndroidNotificationCategory.reminder,
+              ticker: neutralNotificationText.title,
+            ),
+          ),
+          androidScheduleMode: mode,
+          matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+        ),
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> cancelWeeklyRecap() async {
+    try {
+      await _plugin.cancel(weeklyRecapId);
+    } catch (_) {
+      // Optional on tests and unsupported platforms.
+    }
+  }
+
+  static const logLaterId = 750;
+  static const logLaterPayload = 'log_later';
+  static const logLaterOpenAction = 'action_log_later';
+
+  /// Non-critical nudge to open the relapse logger. Deferred by the caller
+  /// when [at] would land in quiet hours. Returns whether it was scheduled.
+  Future<bool> scheduleLogLaterReminder({required DateTime at}) async {
+    if (!prefs.allows(NotificationKind.logReminder, at)) {
+      await cancelLogLaterReminder();
+      return false;
+    }
+    final text = prefs.textFor(
+      logLaterNotificationTitle,
+      logLaterNotificationBody,
+    );
+    try {
+      await _initialize(requestPermission: true);
+      await scheduleWithExactFallback(
+        exactAllowed: await exactAlarmsAllowed(),
+        schedule: (mode) => _plugin.zonedSchedule(
+          logLaterId,
+          text.title,
+          text.body,
+          tz.TZDateTime.from(at, tz.local),
+          NotificationDetails(
+            android: AndroidNotificationDetails(
+              'log_later_v1',
+              'NO LEAN log later',
+              channelDescription:
+                  'A gentle nudge to write something down when you are ready',
+              importance: Importance.defaultImportance,
+              priority: Priority.defaultPriority,
+              visibility: lockScreenVisibility,
+              category: AndroidNotificationCategory.reminder,
+              ticker: neutralNotificationText.title,
+              actions: [
+                AndroidNotificationAction(
+                  logLaterOpenAction,
+                  prefs.label('WRITE IT DOWN', 'OPEN'),
+                  showsUserInterface: true,
+                  cancelNotification: true,
+                ),
+              ],
+            ),
+          ),
+          androidScheduleMode: mode,
+          payload: logLaterPayload,
+        ),
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> cancelLogLaterReminder() async {
+    try {
+      await _plugin.cancel(logLaterId);
+    } catch (_) {
+      // Optional on tests and unsupported platforms.
+    }
+  }
+
+  /// In-app swap-watch heads-up. Non-critical (quiet hours mute it). The
+  /// caller must already have run [NotificationPrefs.textFor] so hide-
+  /// sensitive wording stays neutral.
+  Future<void> showSwapWatch(NotificationText text) async {
+    if (!prefs.allows(NotificationKind.swapWatch, DateTime.now())) return;
+    try {
+      await _initialize(requestPermission: true);
+      await _plugin.show(
+        swapWatchId,
+        text.title,
+        text.body,
+        NotificationDetails(
+          android: AndroidNotificationDetails(
+            'swap_watch_v1',
+            'NO LEAN check-ins',
+            channelDescription:
+                'A quiet heads-up when something in the last two weeks is worth a look',
+            importance: Importance.defaultImportance,
+            priority: Priority.defaultPriority,
+            visibility: lockScreenVisibility,
+            category: AndroidNotificationCategory.reminder,
+            ticker: neutralNotificationText.title,
+            styleInformation: BigTextStyleInformation(
+              text.body,
+              contentTitle: text.title,
+            ),
+          ),
+        ),
+      );
+    } catch (_) {
+      // Optional on tests and unsupported platforms.
+    }
+  }
+
   Future<void> cancelRiskWindow() async {
     try {
       // Cancellation does not require permission and Android can service it
@@ -668,12 +743,381 @@ class NotificationService {
     }
   }
 
+  /// Daily or weekday-repeat heads-up 30 minutes before the user's peak.
+  /// Cancels any previous schedule first. A null [plan], a disabled fire
+  /// time that falls in quiet hours, or a scheduling error leaves nothing
+  /// pending (max one heads-up a day).
+  Future<void> scheduleCravingPeak(CravingPeakPlan? plan) async {
+    try {
+      await cancelCravingPeak();
+      if (plan == null) return;
+      final sample = DateTime(
+        2026,
+        1,
+        5,
+        plan.headsUpMinutes ~/ 60,
+        plan.headsUpMinutes % 60,
+      );
+      if (!prefs.allows(NotificationKind.cravingPeak, sample)) return;
+      await _initialize(requestPermission: true);
+      final text = cravingPeakSurface(
+        prefs: prefs,
+        title: plan.copy.title,
+        body: plan.copy.body,
+      );
+      final details = NotificationDetails(
+        android: androidDetailsFor(
+          text,
+          color: red,
+          colorized: !text.hideSensitive,
+        ),
+      );
+      var exactAllowed = await exactAlarmsAllowed();
+      final slots = plan.isDaily
+          ? const <(int?, int)>[(null, cravingPeakFirstId)]
+          : [for (final day in plan.weekdays) (day, cravingPeakFirstId + day)];
+      for (final slot in slots) {
+        final scheduled = _nextClock(plan.headsUpMinutes, weekday: slot.$1);
+        final mode = await scheduleWithExactFallback(
+          exactAllowed: exactAllowed,
+          schedule: (mode) => _plugin.zonedSchedule(
+            slot.$2,
+            text.title,
+            text.body,
+            scheduled,
+            details,
+            androidScheduleMode: mode,
+            matchDateTimeComponents: slot.$1 == null
+                ? DateTimeComponents.time
+                : DateTimeComponents.dayOfWeekAndTime,
+          ),
+        );
+        exactAllowed = mode == AndroidScheduleMode.exactAllowWhileIdle;
+      }
+    } catch (_) {
+      // Notification support must never prevent local recovery tracking.
+    }
+  }
+
+  Future<void> cancelCravingPeak() async {
+    try {
+      for (var id = cravingPeakFirstId; id <= cravingPeakLastId; id++) {
+        await _plugin.cancel(id);
+      }
+    } catch (_) {
+      // Optional on tests and unsupported platforms.
+    }
+  }
+
+  tz.TZDateTime _nextClock(int minuteOfDay, {int? weekday}) {
+    final hour = minuteOfDay ~/ 60;
+    final minute = minuteOfDay % 60;
+    final now = tz.TZDateTime.now(tz.local);
+    var scheduled = tz.TZDateTime(
+      tz.local,
+      now.year,
+      now.month,
+      now.day,
+      hour,
+      minute,
+    );
+    if (weekday == null) {
+      if (!scheduled.isAfter(now)) {
+        scheduled = scheduled.add(const Duration(days: 1));
+      }
+      return scheduled;
+    }
+    while (scheduled.weekday != weekday || !scheduled.isAfter(now)) {
+      scheduled = scheduled.add(const Duration(days: 1));
+    }
+    return scheduled;
+  }
+
+  /// Nightly reflection reminder (795; 760–775 are high-risk dates) and the user's own alerts (900–983).
+  static const reflectionReminderId = 795;
+  static const customAlertFirstId = 900;
+  static const customAlertLastId = 983;
+  static const reflectionPayload = 'reflection_open';
+  static const reflectionOpenAction = 'action_reflect';
+
+  /// Schedules the nightly reflection reminder and custom alerts. Every
+  /// text goes through [NotificationPrefs.textFor], so "hide sensitive
+  /// content" posts neutral wording. Non-critical: alerts that fall in quiet
+  /// hours are skipped.
+  Future<void> scheduleReflection({
+    required ({int minutes, String title, String body})? nightly,
+    required List<
+      ({int id, int weekday, int minutes, String title, String body})
+    >
+    custom,
+  }) async {
+    try {
+      await cancelReflection();
+      if (nightly == null && custom.isEmpty) return;
+      await _initialize(requestPermission: true);
+      var exactAllowed = await exactAlarmsAllowed();
+      final now = tz.TZDateTime.now(tz.local);
+      tz.TZDateTime next(int minutes, [int? weekday]) {
+        var t = tz.TZDateTime(
+          tz.local,
+          now.year,
+          now.month,
+          now.day,
+          minutes ~/ 60,
+          minutes % 60,
+        );
+        if (weekday != null) {
+          while (t.weekday != weekday) {
+            t = t.add(const Duration(days: 1));
+          }
+          if (!t.isAfter(now)) t = t.add(const Duration(days: 7));
+        } else if (!t.isAfter(now)) {
+          t = t.add(const Duration(days: 1));
+        }
+        return t;
+      }
+
+      Future<void> post(
+        int id,
+        tz.TZDateTime at,
+        String title,
+        String body,
+        DateTimeComponents match,
+      ) async {
+        final minuteOfDay = at.hour * 60 + at.minute;
+        final probe = DateTime(
+          at.year,
+          at.month,
+          at.day,
+          minuteOfDay ~/ 60,
+          minuteOfDay % 60,
+        );
+        if (!prefs.allows(NotificationKind.reflection, probe)) return;
+        final text = prefs.textFor(title, body);
+        final mode = await scheduleWithExactFallback(
+          exactAllowed: exactAllowed,
+          schedule: (mode) => _plugin.zonedSchedule(
+            id,
+            text.title,
+            text.body,
+            at,
+            NotificationDetails(
+              android: AndroidNotificationDetails(
+                'reflection_v1',
+                'NO LEAN reflection and your alerts',
+                channelDescription:
+                    'Nightly reflection and reminders you wrote yourself',
+                importance: Importance.high,
+                priority: Priority.high,
+                visibility: lockScreenVisibility,
+                category: AndroidNotificationCategory.reminder,
+                ticker: neutralNotificationText.title,
+                styleInformation: BigTextStyleInformation(
+                  text.body,
+                  contentTitle: text.title,
+                ),
+                actions: [
+                  AndroidNotificationAction(
+                    reflectionOpenAction,
+                    prefs.label('ANSWER NOW', 'OPEN'),
+                    showsUserInterface: true,
+                    cancelNotification: true,
+                  ),
+                ],
+              ),
+            ),
+            androidScheduleMode: mode,
+            matchDateTimeComponents: match,
+            payload: reflectionPayload,
+          ),
+        );
+        exactAllowed = mode == AndroidScheduleMode.exactAllowWhileIdle;
+      }
+
+      if (nightly != null) {
+        await post(
+          reflectionReminderId,
+          next(nightly.minutes),
+          nightly.title,
+          nightly.body,
+          DateTimeComponents.time,
+        );
+      }
+      for (final c in custom) {
+        final custom = c.id >= customAlertFirstId && c.id <= customAlertLastId;
+        final plan = c.id >= planReminderFirstId && c.id <= planReminderLastId;
+        if (!custom && !plan) continue;
+        await post(
+          c.id,
+          next(c.minutes, c.weekday),
+          c.title,
+          c.body,
+          DateTimeComponents.dayOfWeekAndTime,
+        );
+      }
+    } catch (_) {
+      // Notifications never block local history.
+    }
+  }
+
+  Future<void> cancelReflection() async {
+    try {
+      await _plugin.cancel(reflectionReminderId);
+      for (var id = customAlertFirstId; id <= customAlertLastId; id++) {
+        await _plugin.cancel(id);
+      }
+      for (var id = planReminderFirstId; id <= planReminderLastId; id++) {
+        await _plugin.cancel(id);
+      }
+    } catch (_) {
+      // Optional on tests and unsupported platforms.
+    }
+  }
+
   Future<void> _cancelScheduled() async {
     for (var id = riskAlertFirstId; id <= riskAlertLastId; id++) {
       await _plugin.cancel(id);
     }
   }
+
+  Future<void> cancelHighRiskDateReminders() async {
+    try {
+      await _initialize(requestPermission: false);
+      for (var id = highRiskDateIdStart; id <= highRiskDateIdEnd; id++) {
+        await _plugin.cancel(id);
+      }
+    } catch (_) {
+      // Optional on tests and unsupported platforms.
+    }
+  }
+
+  /// Posts the 3-day-ahead plan nudges. Quiet hours and private wording
+  /// are already applied on each [HighRiskNudge].
+  Future<void> scheduleHighRiskDateReminders(List<HighRiskNudge> nudges) async {
+    await cancelHighRiskDateReminders();
+    if (nudges.isEmpty) return;
+    try {
+      await _initialize(requestPermission: true);
+      final exactAllowed = await exactAlarmsAllowed();
+      for (final nudge in nudges) {
+        if (nudge.id < highRiskDateIdStart || nudge.id > highRiskDateIdEnd) {
+          continue;
+        }
+        if (!prefs.allows(NotificationKind.highRiskDate, nudge.fireAt)) {
+          continue;
+        }
+        final text = prefs.textFor(nudge.title, nudge.body);
+        await scheduleWithExactFallback(
+          exactAllowed: exactAllowed,
+          schedule: (mode) => _plugin.zonedSchedule(
+            nudge.id,
+            text.title,
+            text.body,
+            tz.TZDateTime.from(nudge.fireAt, tz.local),
+            NotificationDetails(
+              android: AndroidNotificationDetails(
+                'high_risk_dates_v1',
+                'Upcoming date reminders',
+                channelDescription:
+                    'Reminds you a few days before a date you want to plan for',
+                importance: Importance.defaultImportance,
+                priority: Priority.defaultPriority,
+                visibility: lockScreenVisibility,
+                category: AndroidNotificationCategory.reminder,
+                ticker: neutralNotificationText.title,
+              ),
+            ),
+            androidScheduleMode: mode,
+            payload: '$highRiskPayloadPrefix${nudge.key}',
+          ),
+        );
+      }
+    } catch (_) {
+      // Notifications never block local history.
+    }
+  }
 }
+
+/// Maps our pure importance values onto the plugin's.
+Importance importanceFor(NotificationChannelImportance value) =>
+    switch (value) {
+      NotificationChannelImportance.min => Importance.min,
+      NotificationChannelImportance.low => Importance.low,
+      NotificationChannelImportance.defaultImportance =>
+        Importance.defaultImportance,
+      NotificationChannelImportance.high => Importance.high,
+      NotificationChannelImportance.max => Importance.max,
+    };
+
+Priority priorityFor(NotificationChannelImportance value) => switch (value) {
+  NotificationChannelImportance.min => Priority.min,
+  NotificationChannelImportance.low => Priority.low,
+  NotificationChannelImportance.defaultImportance => Priority.defaultPriority,
+  NotificationChannelImportance.high => Priority.high,
+  NotificationChannelImportance.max => Priority.max,
+};
+
+/// Lock screens show the (already-neutral) wording when privacy is on;
+/// otherwise they stay private so a hide-sensitive lock screen redacts them.
+NotificationVisibility visibilityFor(bool hideSensitive) => hideSensitive
+    ? NotificationVisibility.public
+    : NotificationVisibility.private;
+
+/// Builds the Android payload for any [NotificationSurface]. Tests can inspect
+/// the surface itself; this is the one place channel/ticker/visibility land.
+AndroidNotificationDetails androidDetailsFor(
+  NotificationSurface surface, {
+  Color? color,
+  bool colorized = false,
+  bool enableLights = false,
+  Color? ledColor,
+  bool enableVibration = true,
+  bool playSound = true,
+  bool fullScreenIntent = false,
+  bool ongoing = false,
+  bool autoCancel = true,
+  bool onlyAlertOnce = false,
+  bool silent = false,
+  bool showWhen = true,
+  int? timeoutAfter,
+  AndroidNotificationCategory? category,
+}) => AndroidNotificationDetails(
+  surface.channel.id,
+  surface.channelName,
+  channelDescription: surface.channelDescription,
+  importance: importanceFor(surface.channel.importance),
+  priority: priorityFor(surface.channel.importance),
+  color: color,
+  colorized: colorized,
+  enableLights: enableLights,
+  ledColor: ledColor,
+  enableVibration: enableVibration,
+  playSound: playSound,
+  fullScreenIntent: fullScreenIntent,
+  ongoing: ongoing,
+  autoCancel: autoCancel,
+  onlyAlertOnce: onlyAlertOnce,
+  silent: silent,
+  showWhen: showWhen,
+  timeoutAfter: timeoutAfter,
+  visibility: visibilityFor(surface.hideSensitive),
+  category: category ?? AndroidNotificationCategory.reminder,
+  ticker: surface.ticker,
+  subText: surface.subText,
+  styleInformation: BigTextStyleInformation(
+    surface.body,
+    contentTitle: surface.title,
+  ),
+  actions: [
+    for (final action in surface.actions)
+      AndroidNotificationAction(
+        action.id,
+        action.label,
+        showsUserInterface: action.showsUserInterface,
+        cancelNotification: action.cancelNotification,
+      ),
+  ],
+);
 
 /// Schedules with exact alarms when Android allows them and falls back to
 /// inexact delivery when they are unavailable or revoked mid-schedule.

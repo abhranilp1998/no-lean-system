@@ -85,6 +85,7 @@ void main() {
       final controller = container.read(recoveryProvider);
       await controller.recordRelapse();
       await tester.pump();
+      await _skipSlipReview(tester);
       expect(find.byType(NavigationBar), findsOneWidget);
       expect(find.text('RESET SUPPORT'), findsOneWidget);
       await tester.tap(find.text('RESET SUPPORT'));
@@ -104,6 +105,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('CONFIRM RESET'));
       await tester.pumpAndSettle();
+      await _skipSlipReview(tester);
       expect(
         controller.events.where((e) => e.type == RecoveryEventType.relapse),
         hasLength(3),
@@ -124,8 +126,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.drag(find.byType(ListView).first, const Offset(0, 1000));
       await tester.pumpAndSettle();
-      expect(find.text('THE COUNTER'), findsOneWidget);
+      expect(find.text('CALL MY PERSON'), findsOneWidget);
       expect(controller.relapseCooldownUntil, isNull);
+      expect(controller.isRoughDay, isTrue);
     },
   );
 
@@ -175,7 +178,10 @@ void main() {
           null,
         ),
       );
-      final container = await _pumpLoadedApp(tester);
+      final container = await _pumpLoadedApp(
+        tester,
+        ready: find.text('CALL MY PERSON'),
+      );
       addTearDown(container.dispose);
       await tester.pumpAndSettle();
       // No form: the cold action logged straight away.
@@ -216,7 +222,10 @@ Future<void> _pumpUntil(
   fail('Timed out waiting for the requested widget.');
 }
 
-Future<ProviderContainer> _pumpLoadedApp(WidgetTester tester) async {
+Future<ProviderContainer> _pumpLoadedApp(
+  WidgetTester tester, {
+  Finder? ready,
+}) async {
   final container = ProviderContainer(
     overrides: [
       recoveryProvider.overrideWith(
@@ -242,7 +251,17 @@ Future<ProviderContainer> _pumpLoadedApp(WidgetTester tester) async {
   await tester.pumpWidget(
     UncontrolledProviderScope(container: container, child: const NoLeanApp()),
   );
-  await _pumpUntil(tester, find.text('THE COUNTER'));
+  await _pumpUntil(tester, ready ?? find.text('THE COUNTER'));
   await tester.pumpAndSettle();
   return container;
+}
+
+/// A saved slip offers the optional 3-tap review; these tests are about
+/// something else, so close it the way a user would.
+Future<void> _skipSlipReview(WidgetTester tester) async {
+  await tester.pumpAndSettle();
+  final skip = find.byKey(const ValueKey('review-skip'));
+  if (skip.evaluate().isEmpty) return;
+  await tester.tap(skip);
+  await tester.pumpAndSettle();
 }

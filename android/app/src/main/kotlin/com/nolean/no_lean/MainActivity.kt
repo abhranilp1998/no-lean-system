@@ -29,6 +29,9 @@ class MainActivity : FlutterFragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enqueueWidgetAction(intent)
+        if (intent?.getBooleanExtra(EXTRA_APP_BLOCK, false) == true) {
+            DeviceDebugLog.block("MainActivity.onCreate (cold start) with APP_BLOCK")
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -45,6 +48,7 @@ class MainActivity : FlutterFragmentActivity() {
                 val privacy = call.argument<Boolean>("privacy") ?: false
                 val riskStart = call.argument<Number>("riskStartMinutes")?.toInt()
                 val riskEnd = call.argument<Number>("riskEndMinutes")?.toInt()
+                val lastPledgeEpochMillis = call.argument<Number>("lastPledgeEpochMillis")?.toLong()
                 val editor = getSharedPreferences(NoLeanWidgetProvider.PREFERENCES_NAME, MODE_PRIVATE).edit()
                     .putString("clean_time", cleanTime)
                     .putString("streak_days", streak)
@@ -54,11 +58,27 @@ class MainActivity : FlutterFragmentActivity() {
 
                 // Keep the legacy strings above so widgets created before this upgrade still
                 // have content. New versions calculate elapsed time from this source of truth.
+                val ownWords = call.argument<String>("ownWords").orEmpty().take(200)
+                if (privacy || ownWords.isBlank()) {
+                    editor.remove(NoLeanWidgetProvider.KEY_OWN_WORDS)
+                } else {
+                    editor.putString(NoLeanWidgetProvider.KEY_OWN_WORDS, ownWords)
+                }
                 if (privacy) {
                     // Privacy mode keeps no recovery data at rest for the widget.
                     editor.remove(NoLeanWidgetProvider.KEY_LAST_DOSE_EPOCH_MILLIS)
+                    editor.remove(NoLeanWidgetProvider.KEY_LAST_PLEDGE_EPOCH_MILLIS)
                 } else if (lastDoseEpochMillis != null && lastDoseEpochMillis > 0L) {
                     editor.putLong(NoLeanWidgetProvider.KEY_LAST_DOSE_EPOCH_MILLIS, lastDoseEpochMillis)
+                }
+                if (!privacy) {
+                    // No pledge yet (or an older app): clear it so a stale one
+                    // cannot read as "today".
+                    if (lastPledgeEpochMillis != null && lastPledgeEpochMillis > 0L) {
+                        editor.putLong(NoLeanWidgetProvider.KEY_LAST_PLEDGE_EPOCH_MILLIS, lastPledgeEpochMillis)
+                    } else {
+                        editor.remove(NoLeanWidgetProvider.KEY_LAST_PLEDGE_EPOCH_MILLIS)
+                    }
                 }
                 if (riskStart != null && riskEnd != null) {
                     editor.putInt(NightTimelineWidgetProvider.KEY_RISK_START, riskStart)
@@ -149,6 +169,7 @@ class MainActivity : FlutterFragmentActivity() {
         setIntent(intent)
         enqueueWidgetAction(intent)
         if (intent.getBooleanExtra(EXTRA_APP_BLOCK, false)) {
+            DeviceDebugLog.block("MainActivity.onNewIntent APP_BLOCK; channel=${appLockChannel != null}")
             // The request itself is queued by AppLockService; Dart drains it.
             intent.removeExtra(EXTRA_APP_BLOCK)
             appLockChannel?.notifyBlocksAvailable()

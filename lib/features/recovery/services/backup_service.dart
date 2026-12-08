@@ -12,6 +12,7 @@ import '../../../core/services/feedback_preferences.dart';
 import '../../dashboard/domain/dashboard_notice_style.dart';
 import '../application/recovery_controller.dart';
 import '../domain/dose_units.dart';
+import '../domain/money_saved.dart';
 import '../domain/effect_intensity.dart';
 import '../domain/events_csv.dart';
 import '../domain/legacy_recovery_migration.dart';
@@ -20,6 +21,7 @@ import '../domain/data_fixes_v12.dart';
 import '../domain/recovery_event.dart';
 import '../../zones/domain/danger_zone.dart';
 import '../../letters/domain/future_letter.dart';
+import '../../notes/domain/note_crypto.dart';
 import '../../widgets/domain/fullscreen_widgets.dart';
 import 'android_document_export.dart';
 
@@ -36,7 +38,12 @@ class BackupPreview {
     this.companion,
     this.hiddenDuplicates = const [],
     this.feedbackNotes,
+    this.reflection,
   });
+
+  /// Brutal self-reflection data (backup format 14+), as stored: plain, or
+  /// sealed while the exporting phone had a PIN. Merged on import.
+  final Map<String, dynamic>? reflection;
 
   /// (C) Double-tap copies hidden (not deleted) by the v12 fixes.
   final List<RecoveryEvent> hiddenDuplicates;
@@ -76,6 +83,60 @@ typedef ExportSaver =
       required String extension,
     });
 
+/// How voice recordings were packed into a backup under [BackupService.maxBackupBytes].
+class BackupPlan {
+  const BackupPlan({
+    required this.payload,
+    this.includedVoiceIds = const [],
+    this.skippedVoiceIds = const [],
+    this.missingVoiceIds = const [],
+  });
+
+  final Map<String, dynamic> payload;
+  final List<String> includedVoiceIds;
+
+  /// Voice notes whose recording did not fit under the 5 MB cap. Their
+  /// metadata is still in the backup; the file stayed on this phone.
+  final List<String> skippedVoiceIds;
+
+  /// Voice notes with no recording on this phone (nothing to pack).
+  final List<String> missingVoiceIds;
+
+  int get includedVoiceCount => includedVoiceIds.length;
+  int get skippedVoiceCount => skippedVoiceIds.length;
+  int get missingVoiceCount => missingVoiceIds.length;
+
+  /// Follows the usual "SECURE PIN EXCLUDED" export line. Null when there
+  /// are no voice notes at all.
+  String? get voiceNotice {
+    final total = includedVoiceCount + skippedVoiceCount + missingVoiceCount;
+    if (total == 0) return null;
+    final parts = <String>[];
+    if (includedVoiceCount > 0) {
+      parts.add(
+        '$includedVoiceCount voice note${includedVoiceCount == 1 ? '' : 's'} included',
+      );
+    } else if (skippedVoiceCount == 0 && missingVoiceCount == 0) {
+      // unreachable, but keeps the message tidy
+    } else {
+      parts.add('No voice recordings fit in this backup');
+    }
+    if (skippedVoiceCount > 0) {
+      parts.add(
+        '$skippedVoiceCount older recording${skippedVoiceCount == 1 ? '' : 's'} '
+        'did not fit the 5 MB backup limit and stayed on this phone',
+      );
+    }
+    if (missingVoiceCount > 0) {
+      parts.add(
+        '$missingVoiceCount voice note${missingVoiceCount == 1 ? '' : 's'} had no '
+        'recording on this phone',
+      );
+    }
+    return parts.join('. ');
+  }
+}
+
 class BackupService {
   BackupService({
     ExportSaver? saver,
@@ -104,7 +165,15 @@ class BackupService {
   /// message history, slip notes); older formats import without it.
   /// v12: (C) data fixes — dose amount/unit consistency, lean brands,
   /// double-tap dedupe. Older backups are fixed on read.
-  static const int currentBackupVersion = 12;
+  /// Voice recordings ride in an optional `audioData` field on a note
+  /// (the file as stored, still sealed if a PIN was set). No version bump
+  /// for them: older builds ignore the key. The 5 MB cap is kept so those
+  /// builds can still import; newest recordings go in first if not
+  /// everything fits.
+  /// Format 14 adds `reflection` (nightly reflections, autopsies, promises,
+  /// friend notes and fix-your-life data; sealed with the PIN when one was
+  /// set). Formats 1–13 import with none and lose nothing.
+  static const int currentBackupVersion = 14;
   static const int maxBackupBytes = 5 * 1024 * 1024;
   static const int maxEventCount = 50000;
 
@@ -118,10 +187,11 @@ class BackupService {
     CompanionState? companion,
     List<RecoveryEvent> hiddenDuplicates = const [],
     Object? feedbackNotes,
+    Map<String, dynamic>? reflection,
   }) {
     return exportJson(
       jsonEncode(
-        buildBackupPayload(
+        planBackup(
           events,
           preferences: preferences,
           zones: zones,
@@ -130,8 +200,100 @@ class BackupService {
           companion: companion,
           hiddenDuplicates: hiddenDuplicates,
           feedbackNotes: feedbackNotes,
-        ),
+          reflection: reflection,
+        ).payload,
       ),
+    );
+  }
+
+  /// Packs newest voice recordings into [letters] until [maxBytes] (the 5 MB
+  /// safety limit by default, so older builds can still import). Text notes
+  /// and voice metadata always go in. Recordings that do not fit are listed
+  /// on the returned plan, not silently dropped from the phone.
+  BackupPlan planBackup(
+    List<RecoveryEvent> events, {
+    required Map<String, dynamic> preferences,
+    List<DangerZone> zones = const [],
+    List<FutureLetter> letters = const [],
+    Map<String, Object>? withdrawal,
+    CompanionState? companion,
+    List<RecoveryEvent> hiddenDuplicates = const [],
+    Object? feedbackNotes,
+    Map<String, dynamic>? reflection,
+    int maxBytes = maxBackupBytes,
+  }) {
+    final payload = buildBackupPayload(
+      events,
+      preferences: preferences,
+      zones: zones,
+      letters: letters,
+      withdrawal: withdrawal,
+      companion: companion,
+      hiddenDuplicates: hiddenDuplicates,
+      feedbackNotes: feedbackNotes,
+      reflection: reflection,
+    );
+    var size = utf8.encode(jsonEncode(payload)).length;
+    final included = <String>[];
+    final skipped = <String>[];
+    final missing = <String>[];
+    if (size > maxBytes) {
+      // The rest of the backup already overflows: exportJson will refuse.
+      // Still report voice notes so the caller can explain.
+      for (final letter in letters) {
+        if (!letter.isVoice) continue;
+        if (letter.backupAudio == null || letter.backupAudio!.isEmpty) {
+          missing.add(letter.id);
+        } else {
+          skipped.add(letter.id);
+        }
+      }
+      return BackupPlan(
+        payload: payload,
+        skippedVoiceIds: skipped,
+        missingVoiceIds: missing,
+      );
+    }
+
+    final letterMaps = (payload['futureLetters'] as List)
+        .whereType<Map<String, dynamic>>()
+        .toList();
+    final voice = [
+      for (final letter in letters)
+        if (letter.isVoice) letter,
+    ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+    for (final letter in voice) {
+      final bytes = letter.backupAudio;
+      if (bytes == null || bytes.isEmpty) {
+        missing.add(letter.id);
+        continue;
+      }
+      Map<String, dynamic>? map;
+      for (final item in letterMaps) {
+        if (item['id'] == letter.id) {
+          map = item;
+          break;
+        }
+      }
+      if (map == null) continue;
+      final data = b64(bytes);
+      final added =
+          utf8.encode(jsonEncode({...map, 'audioData': data})).length -
+          utf8.encode(jsonEncode(map)).length;
+      if (size + added <= maxBytes) {
+        map['audioData'] = data;
+        size += added;
+        included.add(letter.id);
+      } else {
+        skipped.add(letter.id);
+      }
+    }
+    return BackupPlan(
+      payload: payload,
+      includedVoiceIds: included,
+      skippedVoiceIds: skipped,
+      missingVoiceIds: missing,
     );
   }
 
@@ -145,6 +307,7 @@ class BackupService {
     CompanionState? companion,
     List<RecoveryEvent> hiddenDuplicates = const [],
     Object? feedbackNotes,
+    Map<String, dynamic>? reflection,
   }) {
     return {
       'version': currentBackupVersion,
@@ -159,6 +322,7 @@ class BackupService {
       if (hiddenDuplicates.isNotEmpty)
         'hiddenDuplicates': hiddenDuplicates.map((e) => e.toJson()).toList(),
       'feedbackNotes': ?feedbackNotes,
+      'reflection': ?reflection,
     };
   }
 
@@ -461,6 +625,7 @@ class BackupService {
           if (map['futureLetters'] != null)
             'futureLetters': map['futureLetters'],
           if (map['companion'] != null) 'companion': map['companion'],
+          if (map['reflection'] is Map) 'reflection': map['reflection'],
           if (map['hiddenDuplicates'] != null)
             'hiddenDuplicates': map['hiddenDuplicates'],
         };
@@ -556,6 +721,9 @@ class BackupService {
             : null,
         hiddenDuplicates: hidden,
         feedbackNotes: map['feedbackNotes'],
+        reflection: map['reflection'] is Map
+            ? Map<String, dynamic>.from(map['reflection'] as Map)
+            : null,
       );
     } on FormatException {
       rethrow;
@@ -597,6 +765,47 @@ class BackupService {
     if (bottleMl != null && (bottleMl is! num || !isValidBottleMl(bottleMl))) {
       throw const FormatException('bottleMl must be 10-2000 ml.');
     }
+    final currencyCode = input['currencyCode'];
+    if (currencyCode != null && currencyCode is! String) {
+      throw const FormatException('currencyCode must be text.');
+    }
+    // Unknown currency codes are kept and fall back to INR on load, so a
+    // future app version can honour a newly added code.
+    for (final key in ['spendPerBottle', 'usualDailyMl']) {
+      final value = input[key];
+      if (value != null && (value is! num || !value.isFinite || value < 0)) {
+        throw FormatException('$key must be a non-negative number.');
+      }
+    }
+    final spendPerBottle = input['spendPerBottle'];
+    if (spendPerBottle is num && spendPerBottle > maxRelapseCost) {
+      throw const FormatException('spendPerBottle is too large.');
+    }
+    final usualDailyMl = input['usualDailyMl'];
+    if (usualDailyMl is num && usualDailyMl > maxDoseMl) {
+      throw const FormatException('usualDailyMl is too large.');
+    }
+    final subtractOtherCosts = input['subtractOtherCosts'];
+    if (subtractOtherCosts != null && subtractOtherCosts is! bool) {
+      throw const FormatException('subtractOtherCosts must be true or false.');
+    }
+    if (input['savingsGoal'] != null) {
+      if (input['savingsGoal'] is! Map) {
+        throw const FormatException('savingsGoal must be a JSON object.');
+      }
+      final goal = SavingsGoal.tryParse(input['savingsGoal']);
+      if (goal == null) {
+        throw const FormatException(
+          'savingsGoal needs a short name and a target above zero.',
+        );
+      }
+    }
+    final reportMedicines = input['reportMedicines'];
+    if (reportMedicines != null &&
+        (reportMedicines is! String ||
+            reportMedicines.length > maxReportMedicinesLength)) {
+      throw const FormatException('reportMedicines must be short text.');
+    }
     final riskWindow = input['riskWindow'];
     if (riskWindow != null) {
       if (riskWindow is! Map ||
@@ -632,6 +841,7 @@ class BackupService {
       'reduceMotion',
       'highContrast',
       'riskReminders',
+      'cravingPeakHeadsUp',
       'peakHourLock',
       'soundscape',
       'hapticFeedback',
@@ -682,8 +892,34 @@ class BackupService {
     final preferences = <String, dynamic>{};
     if (dailySpend != null) preferences['dailySpend'] = dailySpend;
     if (bottleMl != null) preferences['bottleMl'] = bottleMl;
+    for (final key in [
+      'currencyCode',
+      'spendPerBottle',
+      'usualDailyMl',
+      'subtractOtherCosts',
+      'savingsGoal',
+    ]) {
+      if (input.containsKey(key)) {
+        if (key == 'currencyCode' && input[key] is String) {
+          preferences[key] = (input[key] as String).trim().toUpperCase();
+        } else if (key == 'savingsGoal') {
+          final parsed = SavingsGoal.tryParse(input[key]);
+          if (parsed != null) preferences[key] = parsed.toJson();
+        } else {
+          preferences[key] = input[key];
+        }
+      }
+    }
+    if (reportMedicines != null) {
+      preferences['reportMedicines'] = reportMedicines;
+    }
     if (reasons != null) preferences['reasons'] = reasons;
     if (reminders != null) preferences['reminderMessages'] = reminders;
+    // The user's own if-then plans. Passed through as written; each item is
+    // read tolerantly when imported, so a bad one never rejects a backup.
+    if (input['ifThenPlans'] is List) {
+      preferences['ifThenPlans'] = input['ifThenPlans'];
+    }
     if (riskWindow != null) {
       preferences['riskWindow'] = Map<String, dynamic>.from(riskWindow as Map);
     }
@@ -694,6 +930,7 @@ class BackupService {
       'reduceMotion',
       'highContrast',
       'riskReminders',
+      'cravingPeakHeadsUp',
       'peakHourLock',
       'soundscape',
       'hapticFeedback',
@@ -703,6 +940,61 @@ class BackupService {
       'stretchedWidgetView',
     ]) {
       if (input.containsKey(key)) preferences[key] = input[key];
+    }
+    // Optional swap-watch fields: keep valid values, ignore garbage so an
+    // old or odd backup still imports.
+    final swapEnabled = input['swapWatchEnabled'];
+    if (swapEnabled is bool) preferences['swapWatchEnabled'] = swapEnabled;
+    for (final key in ['swapWatchDismissedAt', 'swapWatchNotifiedAt']) {
+      final value = input[key];
+      if (value is String && DateTime.tryParse(value) != null) {
+        preferences[key] = value;
+      }
+    }
+    // Optional daily check-in keys (no format bump): absent means off, 20:00.
+    final dailyCheckIn = input['dailyCheckIn'];
+    if (dailyCheckIn != null && dailyCheckIn is! bool) {
+      throw const FormatException('dailyCheckIn must be true or false.');
+    }
+    final checkInMinutes = input['dailyCheckInMinutes'];
+    if (checkInMinutes != null &&
+        (checkInMinutes is! int ||
+            checkInMinutes < 0 ||
+            checkInMinutes > 1439)) {
+      throw const FormatException(
+        'dailyCheckInMinutes must be a minute of the day.',
+      );
+    }
+    for (final key in ['dailyCheckIn', 'dailyCheckInMinutes']) {
+      if (input.containsKey(key)) preferences[key] = input[key];
+    }
+    // Optional high-risk date keys: never fail a backup over them.
+    if (input['highRiskDateReminders'] is bool) {
+      preferences['highRiskDateReminders'] = input['highRiskDateReminders'];
+    }
+    if (input['weekdayNudges'] is bool) {
+      preferences['weekdayNudges'] = input['weekdayNudges'];
+    }
+    final payday = input['paydayDay'];
+    if (payday is int && payday >= 1 && payday <= 31) {
+      preferences['paydayDay'] = payday;
+    } else if (payday is num &&
+        payday == payday.roundToDouble() &&
+        payday.round() >= 1 &&
+        payday.round() <= 31) {
+      preferences['paydayDay'] = payday.round();
+    }
+    final custom = input['customHighRiskDates'];
+    if (custom is List) {
+      preferences['customHighRiskDates'] = custom;
+    }
+    final disabled = input['disabledBundledDateIds'];
+    if (disabled is List) {
+      preferences['disabledBundledDateIds'] = disabled;
+    }
+    final plans = input['highRiskPlans'];
+    if (plans is Map) {
+      preferences['highRiskPlans'] = Map<String, dynamic>.from(plans);
     }
     return preferences;
   }

@@ -1,8 +1,13 @@
+import 'dart:async';
+
 import '../../../core/layout/tab_layout.dart';
+import 'trigger_tags_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/app_notice.dart';
+import '../../notes/domain/note_invite.dart';
+import '../../notes/presentation/note_invite_panel.dart';
 import '../../../core/services/save_action.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/app_dialog.dart';
@@ -16,10 +21,10 @@ Future<void> showCravingDialog(BuildContext context, WidgetRef ref) async {
     builder: (dialogContext) => const _CravingDialog(),
   );
   if (entry != null && context.mounted) {
-    if (!await saveAction(
-      context,
-      () => ref.read(recoveryProvider).recordCraving(entry),
-    )) {
+    String? cravingId;
+    if (!await saveAction(context, () async {
+      cravingId = await ref.read(recoveryProvider).recordCraving(entry);
+    })) {
       return;
     }
     if (context.mounted) {
@@ -28,6 +33,10 @@ Future<void> showCravingDialog(BuildContext context, WidgetRef ref) async {
         'CRAVING LOGGED // RECHECK IN 15 MIN.',
         type: AppNoticeType.success,
       );
+    }
+    // Optional quick tags (where / who / mood / cash): three taps at most.
+    if (cravingId != null && context.mounted) {
+      await showTriggerTagsSheet(context, cravingId!);
     }
   }
 }
@@ -206,6 +215,12 @@ Future<void> showCravingRecheckDialog(
     'same' => 'RECHECK // STILL $value. STAY MOVING.',
     _ => 'RECHECK // $original -> $value. OPEN SOS NOW.',
   }, type: outcome == 'stronger' ? AppNoticeType.error : AppNoticeType.success);
+  if (outcome == 'gone') {
+    // It passed: a good moment to leave a note for the next one.
+    unawaited(
+      maybeShowNoteInviteSheet(context, ref, NoteInviteOccasion.urgePassed),
+    );
+  }
 }
 
 class _RecheckDialog extends StatefulWidget {

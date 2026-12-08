@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 import 'event_derived_state.dart';
 import 'recovery_event.dart';
 import 'risk_window.dart';
+import 'slip_review.dart';
 
 enum RiskAlertKind { preWindow, windowOpen, followUp }
 
@@ -33,6 +34,9 @@ class RiskAlertFacts {
     this.topTrigger,
     this.topTriggerCount = 0,
     this.peakHour,
+    this.slipPlace,
+    this.slipPlaceCount = 0,
+    this.slipWith,
   });
 
   final int totalCravings;
@@ -41,6 +45,11 @@ class RiskAlertFacts {
   final String? topTrigger;
   final int topTriggerCount;
   final int? peakHour;
+
+  /// Most common place and company across reviewed slips (2+ to count).
+  final String? slipPlace;
+  final int slipPlaceCount;
+  final String? slipWith;
 
   int? get windowSharePercent => totalCravings == 0
       ? null
@@ -59,6 +68,7 @@ RiskAlertFacts computeRiskAlertFacts({
       .where((event) => window.contains(event.timestamp.toLocal()))
       .length;
   final evidence = computeRiskWindowEvidence(events, window);
+  final pattern = computeSlipPattern(events, window);
   return RiskAlertFacts(
     totalCravings: cravings.length,
     cravingsInWindow: inWindow,
@@ -66,6 +76,9 @@ RiskAlertFacts computeRiskAlertFacts({
     topTrigger: evidence.dominantTrigger,
     topTriggerCount: evidence.dominantTriggerCount,
     peakHour: evidence.peakHour,
+    slipPlace: pattern.topPlaceCount >= 2 ? pattern.topPlace : null,
+    slipPlaceCount: pattern.topPlaceCount,
+    slipWith: pattern.topWithCount >= 2 ? pattern.topWith : null,
   );
 }
 
@@ -86,6 +99,10 @@ List<RiskAlert> buildRiskAlertPlan({
   List<String> userMessages = const [],
   int leadMinutes = 15,
   int inWindowCount = 4,
+
+  /// One line from the user's own if-then plan ("Your plan: If ..."), put
+  /// in the warning and the opening alert. Null when they have none.
+  String? planLine,
 }) {
   final label = window.label;
   final share = facts.windowSharePercent;
@@ -101,6 +118,11 @@ List<RiskAlert> buildRiskAlertPlan({
   final peakLine = facts.peakHour == null
       ? null
       : 'Peak hour in your logs: ${facts.peakHour.toString().padLeft(2, '0')}:00.';
+  final placeLine = facts.slipPlace == null
+      ? null
+      : 'Your reviewed slips keep happening at ${facts.slipPlace} '
+            '(${facts.slipPlaceCount}x)'
+            '${facts.slipWith == null ? '' : ', often ${slipWithOptions[facts.slipWith]!.toLowerCase()}'}.';
   final cleanLine =
       'Clean since ${DateFormat('d MMM').format(facts.cleanSince)}.';
   const noDataLine =
@@ -123,7 +145,9 @@ List<RiskAlert> buildRiskAlertPlan({
         body: join([
           shareLine ?? noDataLine,
           triggerLine,
+          placeLine,
           cleanLine,
+          planLine,
           'Set the plan before it starts: SOS, move, or call.',
         ]),
       ),
@@ -145,7 +169,12 @@ List<RiskAlert> buildRiskAlertPlan({
             ? 'RISK WINDOW OPEN // $label'
             : 'FOLLOW-UP // WINDOW ENDS ${RiskWindow.formatMinutes(window.endMinutes)}',
         body: isOpen
-            ? join([cleanLine, triggerLine ?? shareLine ?? noDataLine, message])
+            ? join([
+                cleanLine,
+                triggerLine ?? shareLine ?? noDataLine,
+                planLine,
+                message,
+              ])
             : join([
                 message ??
                     'Still inside the window. Tap I\'M SAFE or open SOS.',

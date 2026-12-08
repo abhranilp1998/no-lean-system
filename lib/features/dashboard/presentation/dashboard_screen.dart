@@ -1,9 +1,10 @@
+import '../../plans/presentation/plan_card.dart';
 import '../../app_lock/presentation/app_lock_banner.dart';
 import '../../companion/presentation/companion_hub_screen.dart';
-import '../../companion/presentation/struggling_screen.dart';
 import '../../settings/presentation/settings_dialogs.dart';
 import '../../code_instead/presentation/code_instead_screen.dart';
 import '../../../core/layout/tab_layout.dart';
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -14,7 +15,6 @@ import '../../recovery/presentation/relapse_log_sheet.dart';
 import '../../tell/presentation/tell_me_anything_card.dart';
 
 import '../../../core/theme/app_theme.dart';
-import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/action_tile.dart';
 import '../../../core/widgets/brand_header.dart';
 import '../../../core/widgets/glass_card.dart';
@@ -24,14 +24,23 @@ import '../../../core/widgets/stat_card.dart';
 import '../../recovery/domain/event_derived_state.dart';
 import '../../../core/widgets/status_pill.dart';
 import '../../cravings/presentation/craving_dialog.dart';
+import '../../cravings/presentation/what_worked_card.dart';
 import '../../emergency/presentation/emergency_screen.dart';
+import '../../emergency/presentation/hold_to_text_sos.dart';
 import '../../recovery/application/recovery_provider.dart';
 import 'dashboard_dialogs.dart';
 import '../../withdrawal/presentation/withdrawal_guide_screen.dart';
 import '../../recovery/presentation/relapse_cooldown_screen.dart';
 import 'widgets/animated_counter.dart';
+import '../../reflection/presentation/reflection_dashboard_card.dart';
 import 'widgets/dashboard_notice_center.dart';
+import '../../progress/presentation/widgets/swap_watch_card.dart';
+import '../../dates/presentation/high_risk_dates_card.dart';
 import 'widgets/risk_window_banner.dart';
+import '../../zones/presentation/zone_use_check_card.dart';
+import '../domain/rough_day.dart';
+import 'rough_day_home.dart';
+import '../../progress/presentation/widgets/money_saved_card.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -60,6 +69,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   @override
   Widget build(BuildContext context) {
     final recovery = ref.watch(recoveryProvider);
+    if (recovery.isRoughDay) {
+      return const RoughDayHome(key: ValueKey('rough-day-home'));
+    }
     return RefreshIndicator(
       color: cyan,
       backgroundColor: panel,
@@ -76,6 +88,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               lockArmed: recovery.peakHourLock,
             ),
           if (recovery.isRiskWindow) const SizedBox(height: 14),
+          const PlanNowCard(),
           Text('THE COUNTER', style: eyebrowStyle.copyWith(color: cyan)),
           const SizedBox(height: 6),
           Text(
@@ -146,7 +159,16 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           if (recovery.welcomeBackSince != null ||
               recovery.relapseCooldownUntil != null)
             const SizedBox(height: 14),
+          if (recovery.visibleSwapWatch != null) ...[
+            SwapWatchCard(
+              insight: recovery.visibleSwapWatch!,
+              onDismiss: () => ref.read(recoveryProvider).dismissSwapWatch(),
+            ),
+            const SizedBox(height: 14),
+          ],
           const CravingRecheckCard(),
+          const ZoneUseCheckCard(),
+          const WhatWorkedCard(),
           Row(
             children: [
               Expanded(
@@ -191,19 +213,19 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 child: recovery.dailySpend > 0
                     ? StatCard(
                         label: 'MONEY SAVED',
-                        value: money(recovery.moneySaved),
-                        detail: 'At ${money(recovery.dailySpend)} / day',
+                        value: recovery.currency.format(recovery.moneySaved),
+                        detail: recovery.moneySavedSnapshot.homeDetail,
                         color: toxic,
                       )
-                    // ₹0 is "not set", not "saved nothing": ask for it.
+                    // 0 is "not set", not "saved nothing": ask for it.
                     : InkWell(
                         key: const ValueKey('dashboard-set-spend'),
                         borderRadius: BorderRadius.circular(18),
                         onTap: () => showSpendDialog(context, ref),
-                        child: const StatCard(
+                        child: StatCard(
                           label: 'MONEY SAVED',
-                          value: 'SET ₹',
-                          detail: 'Tap to set daily spend',
+                          value: 'SET ${recovery.currency.symbol}'.trim(),
+                          detail: 'How much did a usual day cost?',
                           color: toxic,
                         ),
                       ),
@@ -232,6 +254,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ),
             ],
           ),
+          const SizedBox(height: 14),
+          const HighRiskDatesCard(),
+          const SizedBox(height: 8),
+          MoneySavedCard(
+            snapshot: recovery.moneySavedSnapshot,
+            onSetSpend: () => showSpendDialog(context, ref),
+            onSetGoal: () => showSavingsGoalDialog(context, ref),
+          ),
           const SizedBox(height: 22),
           Text(
             'ADAPTIVE INSIGHT',
@@ -243,11 +273,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           Text('FAST INTERRUPTS', style: eyebrowStyle.copyWith(color: muted)),
           const SizedBox(height: 10),
           ActionTile(
+            key: const ValueKey('dashboard-im-struggling'),
             icon: Icons.favorite,
-            title: "I'M STRUGGLING",
-            subtitle: 'Right-now help, ideas and your people',
+            title: roughDayImStrugglingTitle,
+            subtitle: roughDayImStrugglingSubtitle,
             color: magenta,
-            onTap: () => StrugglingScreen.open(context),
+            onTap: () =>
+                recovery.enterRoughDay(source: RoughDaySource.struggling),
           ),
           const SizedBox(height: 10),
           Row(
@@ -256,11 +288,13 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 child: ActionTile(
                   icon: Icons.sos,
                   title: 'SOS MODE',
-                  subtitle: '60 sec override',
+                  subtitle: 'Tap to open · hold to text',
                   color: red,
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute(builder: (_) => const EmergencyScreen()),
                   ),
+                  onHoldStart: SosHoldBinding(context, ref).start,
+                  onHold: SosHoldBinding(context, ref).open,
                 ),
               ),
               const SizedBox(width: 10),
@@ -299,6 +333,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             color: toxic,
             onTap: () => CompanionHubScreen.open(context),
           ),
+          const SizedBox(height: 10),
+          const ReflectionDashboardTile(),
           const SizedBox(height: 22),
           SectionHeader(
             title: 'TODAY\'S CHECK-IN',

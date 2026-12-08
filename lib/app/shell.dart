@@ -3,7 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../features/recovery/domain/use_check.dart';
+import '../features/zones/domain/zone_use_check.dart';
+import '../features/zones/presentation/zone_use_check_card.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../features/companion/presentation/urge_surf_screen.dart';
+import '../features/dashboard/domain/rough_day.dart';
 
 import '../core/services/app_feedback.dart';
 import '../core/theme/app_theme.dart';
@@ -12,11 +18,16 @@ import '../core/widgets/animated_background.dart';
 import '../features/app_lock/presentation/app_lock_banner.dart';
 import '../features/code_instead/presentation/code_instead_screen.dart';
 import '../features/letters/presentation/future_letters_screen.dart';
+import '../features/notes/domain/note_invite.dart';
+import '../features/notes/presentation/note_invite_panel.dart';
 import '../features/cravings/presentation/cravings_screen.dart';
 import '../features/cravings/presentation/craving_dialog.dart';
 import '../features/cravings/presentation/craving_wave_screen.dart';
 import '../features/zones/presentation/zones_screen.dart';
 import '../features/dashboard/presentation/dashboard_screen.dart';
+import '../features/dates/domain/high_risk_dates.dart';
+import '../features/dates/presentation/high_risk_dates_screen.dart';
+import '../features/dates/presentation/high_risk_plan_sheet.dart';
 import '../features/emergency/presentation/emergency_screen.dart';
 import '../features/progress/presentation/milestone_celebration.dart';
 import '../features/progress/presentation/progress_screen.dart';
@@ -24,9 +35,16 @@ import '../features/recovery/application/recovery_provider.dart';
 import '../features/recovery/domain/app_lock_session.dart';
 import '../features/recovery/domain/recovery_event.dart';
 import '../features/recovery/presentation/app_lock_screen.dart';
+import '../features/recovery/domain/mixing_safety_net.dart';
+import '../features/recovery/presentation/mixing_alert_screen.dart';
 import '../features/recovery/presentation/relapse_log_sheet.dart';
+import '../features/recovery/presentation/slip_review_sheet.dart';
 import '../core/services/app_notice.dart';
 import '../features/recovery/services/notification_service.dart';
+import '../features/recovery/application/recovery_controller.dart'
+    show ProtectedActionResult;
+import '../features/recovery/domain/daily_check_in.dart';
+import '../features/recovery/presentation/check_in_slip_details.dart';
 import '../features/recovery/services/widget_action_service.dart';
 import '../features/settings/presentation/settings_screen.dart';
 import '../features/timeline/presentation/timeline_screen.dart';
@@ -38,6 +56,9 @@ import '../features/zones/domain/zone_entry_recency.dart';
 import '../features/zones/presentation/zone_alert_screen.dart';
 import '../features/zones/services/location_service.dart';
 import '../features/zones/services/zone_test_trigger.dart';
+import '../features/reflection/domain/promise_ledger.dart';
+import '../features/reflection/presentation/nightly_reflection_screen.dart';
+import '../features/reflection/presentation/reflection_hub_screen.dart';
 
 class Shell extends ConsumerStatefulWidget {
   const Shell({super.key});
@@ -51,6 +72,7 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
   bool _sosOpen = false;
   bool _codeOpen = false;
   bool _celebrating = false;
+  bool _followUpOpen = false;
   final _pendingActions = <String>[];
   int _selectedTab = 0;
   bool _waveOpen = false;
@@ -59,11 +81,24 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
   StreamSubscription<DangerZone>? _zoneTestSubscription;
   final _lockSession = AppLockSession();
   AppLockReason? _lastLockReason;
+
+  /// The slip whose autopsy is showing in place after an unlock.
+  String? _autopsyFor;
+
+  /// Show the autopsy once the post-unlock slip review / mixing alert closes.
+  bool _autopsyAfterFollowUp = false;
   bool _deferredRelapse = false;
 
   /// (A) "Yes" while locked: the prefilled time survives the unlock.
   DateTime? _deferredUseCheckAt;
+  String? _deferredUseCheckNote;
   bool _deferredLetter = false;
+
+  /// Daily check-in "Used" tapped while the app was locked: logged after the
+  /// unlock with the original tap time.
+  DateTime? _deferredCheckInUsedAt;
+  final _askedSlipDetails = <String>{};
+  bool _slipPromptOpen = false;
   Timer? _lockTicker;
   late final ZoneMonitor _zoneMonitor = ZoneMonitor(
     location: ref.read(locationServiceProvider),
@@ -98,6 +133,9 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
         ref.read(recoveryProvider).markOpened().whenComplete(() {
           unawaited(_syncMilestones());
           unawaited(_importZoneInbox());
+          unawaited(ref.read(recoveryProvider).refreshPendingUseCheck());
+          unawaited(_importCheckIns());
+          unawaited(_syncHighRiskDateReminders());
         }),
       );
       unawaited(WidgetActionService.instance.initialize());
@@ -179,6 +217,7 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
           now: DateTime.now(),
           cleanSince: recovery.lastDose,
           riskWindow: recovery.riskWindow,
+          plans: recovery.ifThenPlans,
         ),
       );
       unawaited(
@@ -229,7 +268,10 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
       unawaited(ref.read(recoveryProvider).markOpened());
       unawaited(WidgetActionService.instance.initialize());
       unawaited(_importZoneInbox());
+      unawaited(_importCheckIns());
       unawaited(_syncMilestones());
+      unawaited(ref.read(recoveryProvider).refreshPendingUseCheck());
+      unawaited(_syncHighRiskDateReminders());
     }
   }
 
@@ -243,6 +285,84 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
     );
   }
 
+  /// Daily check-in "Struggling" lands here: turns on the calm rough-day
+  /// home (#34) and opens the 10-minute ride-it-out timer (#38), the same
+  /// one rough-day "Ride it out" uses.
+  bool _urgeOpen = false;
+  void _openUrgeTools() {
+    if (!mounted || _urgeOpen) return;
+    _urgeOpen = true;
+    unawaited(
+      ref
+          .read(recoveryProvider)
+          .enterRoughDay(source: RoughDaySource.struggling)
+          .catchError((_) {}),
+    );
+    UrgeSurfScreen.openRideItOut(context).whenComplete(() => _urgeOpen = false);
+  }
+
+  /// Daily check-in "Used" while the relapse lock is on (or an unwritable
+  /// background answer): same one-tap slip, at the tap time, flagged for
+  /// details. Falls back to the full logger if authentication is needed.
+  Future<void> _logCheckInUsed(DateTime tapAt) async {
+    if (!mounted) return;
+    if (_resolveLock() != null) {
+      _deferredCheckInUsedAt = tapAt;
+      AppNotice.show(context, 'Unlock to log it. Thank you for being honest.');
+      return;
+    }
+    ProtectedActionResult result;
+    try {
+      result = await ref.read(recoveryProvider).recordCheckInUsed(at: tapAt);
+    } catch (_) {
+      result = ProtectedActionResult.denied;
+    }
+    if (!mounted) return;
+    if (result != ProtectedActionResult.completed) {
+      await showRelapseLogSheet(
+        context,
+        source: 'checkin_notification',
+        initialOccurredAt: tapAt,
+      );
+      return;
+    }
+    await _promptSlipDetails();
+  }
+
+  /// Imports answers left by the background handler, then asks about any
+  /// placeholder slip that still needs details.
+  Future<void> _importCheckIns() async {
+    if (!mounted) return;
+    try {
+      final result = await ref.read(recoveryProvider).importCheckInInbox();
+      if (!mounted) return;
+      for (final at in result.askToLog) {
+        await _logCheckInUsed(at);
+      }
+    } catch (_) {
+      /* Answers stay in the inbox until the next resume. */
+    }
+    await _promptSlipDetails();
+  }
+
+  Future<void> _promptSlipDetails() async {
+    if (!mounted || _slipPromptOpen || _resolveLock() != null) return;
+    final recovery = ref.read(recoveryProvider);
+    if (!recovery.isLoaded) return;
+    final slip = recovery.slipsNeedingDetails
+        .where((e) => !_askedSlipDetails.contains(e.id))
+        .firstOrNull;
+    if (slip == null) return;
+    _askedSlipDetails.add(slip.id);
+    _slipPromptOpen = true;
+    try {
+      await showSlipDetailsPrompt(context, slip);
+    } finally {
+      _slipPromptOpen = false;
+    }
+    _maybeFollowUp();
+  }
+
   Future<void> _importZoneInbox() async {
     if (!mounted) return;
     try {
@@ -250,6 +370,26 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
     } catch (_) {
       /* Entries stay in the inbox until the next resume. */
     }
+  }
+
+  Future<void> _syncHighRiskDateReminders() async {
+    if (!mounted) return;
+    try {
+      await ref.read(recoveryProvider).resyncHighRiskDateReminders();
+    } catch (_) {
+      /* Retried on the next resume. */
+    }
+  }
+
+  Future<void> _openHighRiskPlan(String key) async {
+    if (!mounted) return;
+    final recovery = ref.read(recoveryProvider);
+    final item = recovery.highRiskOccurrenceByKey(key);
+    if (item == null) {
+      await HighRiskDatesScreen.open(context);
+      return;
+    }
+    await showHighRiskPlanSheet(context, ref, item);
   }
 
   Future<void> _syncMilestones() async {
@@ -274,10 +414,69 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
         _celebrating = false;
         return;
       }
-      showMilestoneCelebration(
-        context,
-        days: days,
-      ).whenComplete(() => _celebrating = false);
+      showMilestoneCelebration(context, days: days).whenComplete(() {
+        _celebrating = false;
+        // A good day: gently offer to leave a note for a hard one.
+        if (mounted) {
+          unawaited(
+            maybeShowNoteInviteSheet(
+              context,
+              ref,
+              NoteInviteOccasion.milestone,
+            ),
+          );
+        }
+      });
+    });
+  }
+
+  /// After a save: the mixing safety card first (when the log shows codeine
+  /// with a benzo or alcohol in the last 24 h), then the optional 3-tap
+  /// review. One card per save however many entries it held. Never over the
+  /// app lock: the card quotes the user's log, so it waits for the unlock.
+  void _maybeFollowUp() {
+    // The check-in "What was it?" prompt goes first; the review follows it.
+    if (!mounted ||
+        _followUpOpen ||
+        _celebrating ||
+        _slipPromptOpen ||
+        _resolveLock() != null) {
+      return;
+    }
+    final recovery = ref.read(recoveryProvider);
+    if (recovery.pendingMixingAlert == null &&
+        recovery.pendingSlipReview == null) {
+      return;
+    }
+    // A check-in slip waiting for "What was it?": ask that first.
+    if (recovery.slipsNeedingDetails.any(
+      (e) => !_askedSlipDetails.contains(e.id),
+    )) {
+      return;
+    }
+    _followUpOpen = true;
+    final alert = recovery.takeMixingAlert();
+    final review = recovery.takeSlipReview();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        if (!mounted) return;
+        if (alert != null) {
+          final net = await ref.read(mixingSafetyNetProvider.future);
+          if (!mounted) return;
+          // The user can switch the safety net off in Settings.
+          if (net.showsContact) await MixingAlertScreen.show(context, alert);
+        }
+        if (!mounted) return;
+        if (review != null) await showSlipReviewSheet(context, review);
+      } finally {
+        _followUpOpen = false;
+      }
+      // The slip review / mixing alert goes first; the autopsy follows it.
+      if (_autopsyAfterFollowUp && mounted && _resolveLock() == null) {
+        _autopsyAfterFollowUp = false;
+        _offerAutopsy();
+      }
+      _maybeFollowUp();
     });
   }
 
@@ -285,6 +484,30 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
     _lockSession.onUnlocked();
     setState(() {});
     _maybeCelebrate();
+    final opensSheet =
+        _deferredUseCheckAt != null ||
+        _deferredRelapse ||
+        _deferredLetter ||
+        _deferredCheckInUsedAt != null;
+    final recovery = ref.read(recoveryProvider);
+    final followUp =
+        _followUpOpen ||
+        recovery.pendingMixingAlert != null ||
+        recovery.pendingSlipReview != null;
+    // After a slip log, the first screen past the next unlock is its
+    // autopsy (once per slip). Never over the lock, never over a sheet the
+    // unlock is about to open; then it waits for the next unlock.
+    if (!opensSheet && followUp) {
+      _autopsyAfterFollowUp = true;
+    } else if (!opensSheet) {
+      _offerAutopsy();
+    }
+    _maybeFollowUp();
+    final checkInUsedAt = _deferredCheckInUsedAt;
+    if (checkInUsedAt != null) {
+      _deferredCheckInUsedAt = null;
+      unawaited(_logCheckInUsed(checkInUsedAt));
+    }
     final useCheckAt = _deferredUseCheckAt;
     if (useCheckAt != null) {
       _deferredUseCheckAt = null;
@@ -294,8 +517,10 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
           context,
           source: 'use_check',
           initialOccurredAt: useCheckAt,
+          initialNote: _deferredUseCheckNote,
         ),
       );
+      _deferredUseCheckNote = null;
     } else if (_deferredRelapse) {
       _deferredRelapse = false;
       _pendingActions.add('relapse');
@@ -306,6 +531,23 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
       _pendingActions.add('letter');
       unawaited(_drainActions());
     }
+  }
+
+  void _offerAutopsy() {
+    final recovery = ref.read(recoveryProvider);
+    if (!recovery.isLoaded) return;
+    final slip = autopsyToOfferAfterUnlock(
+      recovery.events,
+      recovery.reflectionContent,
+      recovery.reflectionSettings,
+    );
+    if (slip == null) return;
+    setState(() => _autopsyFor = slip.id);
+    unawaited(
+      recovery
+          .updateReflection(settings: (s) => s.markAutopsyOffered(slip.id))
+          .catchError((Object _) {}),
+    );
   }
 
   Future<void> _openSos() async {
@@ -422,6 +664,12 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
 
   void _handleNotificationAction(String actionId) {
     if (!mounted) return;
+    if (actionId.startsWith(highRiskPlanAction)) {
+      unawaited(
+        _openHighRiskPlan(actionId.substring(highRiskPlanAction.length)),
+      );
+      return;
+    }
     if (actionId == 'action_sos') {
       _handleWidgetAction('sos');
     } else if (actionId == 'action_crave') {
@@ -440,6 +688,21 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
       unawaited(_answerUseCheck(actionId));
     } else if (actionId == NotificationService.useCheckOpenAction) {
       unawaited(_openUseCheckPrompt());
+    } else if (actionId == checkInStrugglingAction) {
+      _openUrgeTools();
+    } else if (actionId == checkInUsedOpenAction) {
+      unawaited(_logCheckInUsed(DateTime.now()));
+    } else if (actionId == checkInOkayAction || actionId == checkInUsedAction) {
+      // Normally handled in the background; this only catches a stray
+      // foreground delivery.
+      unawaited(_importCheckIns());
+    } else if (actionId == NotificationService.reflectionOpenAction) {
+      // Never over the window wall: the reflection waits for the unlock.
+      if (_resolveLock() != null) {
+        AppNotice.show(context, 'UNLOCK FIRST. THE QUESTIONS WILL WAIT.');
+      } else {
+        unawaited(ReflectionHubScreen.open(context, ref));
+      }
     } else if (actionId == 'action_safe') {
       unawaited(_checkIn());
     } else if (actionId == 'action_recheck') {
@@ -449,15 +712,33 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
       } else {
         AppNotice.show(context, 'NO CRAVING WAITING FOR A RECHECK.');
       }
+    } else if (actionId == NotificationService.logLaterOpenAction) {
+      unawaited(_openLogLaterReminder());
     }
+  }
+
+  Future<void> _openLogLaterReminder() async {
+    if (!mounted) return;
+    if (_resolveLock() != null) {
+      _deferredRelapse = true;
+      AppNotice.show(context, 'Unlock to write it down. Take your time.');
+      return;
+    }
+    await showRelapseLogSheet(context, source: 'rough_day_reminder');
   }
 
   /// (A) YES opens the past-relapse logger prefilled with the trigger time;
   /// NO counts as a safe check-in; LATER asks again in 30 minutes.
   /// Body tap on the "Did you use?" notification: ask in the app.
   Future<void> _openUseCheckPrompt() async {
+    final recovery = ref.read(recoveryProvider);
     final check = await NotificationService.instance.peekPendingUseCheck();
     if (!mounted) return;
+    if (check != null && check.trigger == UseCheckTrigger.zoneVisit) {
+      // Zone visits get the warm three-answer prompt, same as the card.
+      await showZoneUseCheckDialog(context, recovery, check);
+      return;
+    }
     final answer = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -489,21 +770,47 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
   }
 
   Future<void> _answerUseCheck(String actionId) async {
-    final service = NotificationService.instance;
-    final check = await service.takePendingUseCheck();
+    final recovery = ref.read(recoveryProvider);
+    final check = await recovery.takePendingUseCheck();
     if (!mounted) return;
     final now = DateTime.now();
     if (actionId == 'action_use_later') {
       if (check != null) {
-        await service.scheduleUseCheck(check, at: now.add(useCheckSnooze));
+        final again = await recovery.snoozeUseCheck(check);
+        if (mounted) {
+          AppNotice.show(
+            context,
+            again
+                ? (check.trigger.isZoneCheck
+                      ? zoneCheckSnoozedMessage
+                      : 'OK. I\'LL ASK AGAIN IN 30 MIN.')
+                : zoneCheckDroppedMessage,
+          );
+        }
       }
-      if (mounted) AppNotice.show(context, 'OK. I\'LL ASK AGAIN IN 30 MIN.');
     } else if (actionId == 'action_use_no') {
-      await _checkIn();
+      if (check != null && check.trigger.isZoneCheck) {
+        // Counted as a zone resisted, then celebrated.
+        final count = await recovery.answerUseCheckClean(check);
+        AppFeedback.success();
+        if (mounted) {
+          AppNotice.show(
+            context,
+            zoneResistedMessage(count),
+            type: AppNoticeType.success,
+          );
+        }
+      } else {
+        await _checkIn();
+      }
     } else {
       final prefill = check == null ? now : useCheckPrefill(check, now);
+      final note = check != null && check.trigger.isZoneCheck
+          ? zoneCheckPrefillNote(check)
+          : null;
       if (_resolveLock() != null) {
         _deferredUseCheckAt = prefill;
+        _deferredUseCheckNote = note;
         AppNotice.show(
           context,
           'Unlock to log it. Thank you for being honest.',
@@ -514,6 +821,7 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
         context,
         source: 'use_check',
         initialOccurredAt: prefill,
+        initialNote: note,
       );
     }
   }
@@ -530,6 +838,13 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
           context,
           'Safe check-in recorded.',
           type: AppNoticeType.success,
+        );
+        unawaited(
+          maybeShowNoteInviteSheet(
+            context,
+            ref,
+            NoteInviteOccasion.cleanCheckIn,
+          ),
         );
       }
     } catch (_) {
@@ -560,6 +875,7 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
     ref.listen(recoveryProvider, (_, _) {
       _syncZoneMonitor();
       _maybeCelebrate();
+      _maybeFollowUp();
     });
 
     return Scaffold(
@@ -599,6 +915,14 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
                           children: _pages,
                         ),
                       ),
+                      if (lockReason == null && _autopsyFor != null)
+                        Positioned.fill(
+                          child: AutopsyScreen(
+                            key: ValueKey('autopsy-after-unlock-$_autopsyFor'),
+                            relapseEventId: _autopsyFor,
+                            onClose: () => setState(() => _autopsyFor = null),
+                          ),
+                        ),
                       if (lockReason case final reason?)
                         AppLockScreen(
                           reason: reason,
