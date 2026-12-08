@@ -3,7 +3,14 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../plans/presentation/plan_card.dart';
+import '../../recovery/domain/if_then_plan.dart';
+
+import '../../notes/domain/note_invite.dart';
+import '../../notes/presentation/future_note_card.dart';
+import '../../notes/presentation/note_invite_panel.dart';
 import '../../recovery/application/recovery_provider.dart';
+import '../../reality_check/presentation/reality_check_widgets.dart';
 import '../../recovery/domain/craving_entry.dart';
 import '../domain/craving_wave.dart';
 
@@ -69,10 +76,20 @@ class _CravingWaveScreenState extends ConsumerState<CravingWaveScreen>
             createdAt: now,
           ),
         );
+    if (!mounted) return;
     setState(() {
       _cravingId = id;
       _startedAt = now;
     });
+    if (_level >= 8) {
+      final recovery = ref.read(recoveryProvider);
+      await showCravingOverride(
+        context,
+        intensity: _level,
+        cravings: recovery.highCravingReceipt,
+        sos: recovery.sosReceipt,
+      );
+    }
   });
 
   Future<void> _check(int intensity) => _run(() async {
@@ -110,6 +127,16 @@ class _CravingWaveScreenState extends ConsumerState<CravingWaveScreen>
                 key: const Key('wave-last-time'),
                 style: theme.textTheme.titleMedium,
               ),
+              if (controller.ifThenPlans.isNotEmpty &&
+                  plansForCraving(controller.ifThenPlans).isNotEmpty) ...[
+                const SizedBox(height: 12),
+                PlanCard(
+                  key: const ValueKey('wave-plan'),
+                  plans: plansForCraving(controller.ifThenPlans),
+                  heading: 'YOUR PLAN',
+                  maxShown: 1,
+                ),
+              ],
               const SizedBox(height: 16),
               Expanded(
                 child: AnimatedBuilder(
@@ -126,14 +153,22 @@ class _CravingWaveScreenState extends ConsumerState<CravingWaveScreen>
                 ),
               ),
               const SizedBox(height: 16),
-              if (_passedIn != null)
+              if (_passedIn != null) ...[
                 Text(
                   'It passed in $_passedIn min. You rode it out.',
                   key: const Key('wave-passed'),
                   textAlign: TextAlign.center,
                   style: theme.textTheme.titleLarge,
-                )
-              else ...[
+                ),
+                const SizedBox(height: 12),
+                const FutureNoteInviteLink(
+                  occasion: NoteInviteOccasion.urgePassed,
+                ),
+              ] else ...[
+                if (_cravingId != null) ...[
+                  const FutureNoteCard(moment: NoteMoment.urge),
+                  const SizedBox(height: 12),
+                ],
                 Text('How strong: $_level / 10', textAlign: TextAlign.center),
                 Slider(
                   value: _level.toDouble(),

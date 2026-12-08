@@ -60,9 +60,10 @@ void main() {
     'someFutureKey': {'keep': true},
   };
 
-  for (final v in [12, 16, 17]) {
+  // v18 = beta.1, v19 = beta.2 (reflection), v20 = beta.4 (reality check).
+  for (final v in [12, 16, 17, 18, 19, 20]) {
     test(
-      'state v$v loads with no taper, keeps everything, saves v18',
+      'state v$v loads with no taper, keeps everything, saves v21',
       () async {
         final (c, store, _) = await load(jsonEncode(legacy(v)));
         expect(c.loadStatus, RecoveryLoadStatus.ready);
@@ -74,7 +75,7 @@ void main() {
         expect(c.companion.triggers, ['Evenings']);
         await c.startTaper(startMl: 120, pace: TaperPace.gentle);
         final saved = jsonDecode(store.value!) as Map<String, dynamic>;
-        expect(saved['stateVersion'], 18);
+        expect(saved['stateVersion'], 21);
         expect(saved['someFutureKey'], {'keep': true});
         expect(saved['taper'], isA<Map>());
         final (again, _, _) = await load(store.value);
@@ -84,8 +85,44 @@ void main() {
     );
   }
 
-  test('a newer state than v18 is kept unchanged, not overwritten', () async {
-    final raw = jsonEncode({...legacy(17), 'stateVersion': 19});
+  test(
+    'beta.2 v19 state with reflection and v20 with realityCheck keep them',
+    () async {
+      final v20 = {
+        ...legacy(20),
+        'realityCheck': {'homeCard': false, 'notify': false},
+      };
+      final (c, store, _) = await load(jsonEncode(v20));
+      expect(c.loadStatus, RecoveryLoadStatus.ready);
+      expect(c.taper.isEmpty, isTrue);
+      expect(c.realityCheck.homeCard, isFalse);
+      await c.startTaper(startMl: 90, pace: TaperPace.gentle);
+      final saved = jsonDecode(store.value!) as Map<String, dynamic>;
+      expect(saved['stateVersion'], 21);
+      expect(saved['realityCheck'], isA<Map>());
+      expect(saved['taper'], isA<Map>());
+    },
+  );
+
+  test(
+    'taper is read by field, not version: a v18 state from the old taper '
+    'build keeps its plan',
+    () async {
+      final (src, _, _) = await load(jsonEncode(legacy(17)));
+      await src.startTaper(startMl: 110, pace: TaperPace.standard);
+      final old = {...legacy(18), 'taper': src.taper.toJson()};
+      final (c, store, _) = await load(jsonEncode(old));
+      expect(c.loadStatus, RecoveryLoadStatus.ready);
+      expect(c.taper.active!.targetMl, 110);
+      await c.holdTaper();
+      final saved = jsonDecode(store.value!) as Map<String, dynamic>;
+      expect(saved['stateVersion'], 21);
+      expect((saved['taper'] as Map)['plans'], isNotEmpty);
+    },
+  );
+
+  test('a newer state than v21 is kept unchanged, not overwritten', () async {
+    final raw = jsonEncode({...legacy(17), 'stateVersion': 22});
     final (c, store, _) = await load(raw);
     expect(c.loadStatus, RecoveryLoadStatus.incompatible);
     expect(store.value, raw);
@@ -210,7 +247,7 @@ void main() {
   });
 
   test(
-    'backup v13 carries taper; v12 and raw v17 state still import',
+    'backup v16 carries taper; v12-v15 and raw v17-v20 states still import',
     () async {
       final (c, _, _) = await load(jsonEncode(legacy(17)));
       await c.startTaper(startMl: 100, pace: TaperPace.gentle);
@@ -228,7 +265,7 @@ void main() {
         companion: c.companion,
         taper: c.taper,
       );
-      expect(payload['version'], 13);
+      expect(payload['version'], 16);
       final preview = service.validateBackupJson(jsonEncode(payload));
       expect(preview.taper!.active!.checkIns, hasLength(1));
 
@@ -241,12 +278,31 @@ void main() {
       expect(fresh.taper.active!.id, c.taper.active!.id);
       expect(fresh.taper.active!.checkIns, hasLength(1));
 
-      final v12 = Map<String, dynamic>.from(payload)
-        ..['version'] = 12
-        ..remove('taper');
-      final p12 = service.validateBackupJson(jsonEncode(v12));
-      expect(p12.taper, isNull);
-      expect(p12.eventCount, payload['events'].length);
+      for (final v in [12, 13, 14, 15]) {
+        final older = Map<String, dynamic>.from(payload)
+          ..['version'] = v
+          ..remove('taper');
+        final p = service.validateBackupJson(jsonEncode(older));
+        expect(p.taper, isNull, reason: 'format $v');
+        expect(p.eventCount, payload['events'].length, reason: 'format $v');
+      }
+
+      // The pre-release taper build wrote `taper` in a format-13 backup.
+      // Field detection keeps it instead of trusting the number.
+      final oldTaper = Map<String, dynamic>.from(payload)..['version'] = 13;
+      expect(
+        service.validateBackupJson(jsonEncode(oldTaper)).taper!.active,
+        isNotNull,
+      );
+
+      for (final v in [18, 19, 20]) {
+        final raw = service.validateBackupJson(jsonEncode(legacy(v)));
+        expect(raw.taper, isNull, reason: 'state v$v');
+        expect(
+          raw.events.where((e) => e.type == RecoveryEventType.relapse),
+          hasLength(2),
+        );
+      }
 
       final raw17 = service.validateBackupJson(jsonEncode(legacy(17)));
       expect(raw17.taper, isNull);
@@ -263,7 +319,7 @@ void main() {
         isNotNull,
       );
 
-      final newer = Map<String, dynamic>.from(payload)..['version'] = 14;
+      final newer = Map<String, dynamic>.from(payload)..['version'] = 17;
       expect(
         () => service.validateBackupJson(jsonEncode(newer)),
         throwsFormatException,

@@ -16,6 +16,27 @@ enum NotificationKind {
   /// 15-minute craving recheck. Non-critical: muted in quiet hours.
   cravingCheck,
 
+  /// "Log it later" nudge from rough-day mode. Non-critical: muted in quiet hours.
+  logReminder,
+
+  /// Substance swap-watch heads-up. Non-critical: muted in quiet hours.
+  /// Wording must stay privacy-safe (see [swapWatchNotificationTitle]).
+  swapWatch,
+
+  /// 30-minute heads-up before a usual craving peak. Non-critical.
+  cravingPeak,
+
+  /// Daily one-tap check-in. Non-critical: muted in quiet hours.
+  dailyCheckIn,
+
+  /// 3-day-ahead high-risk date plan nudge. Non-critical: muted in quiet hours.
+  highRiskDate,
+
+  /// Optional weekly recap. Non-critical: never delivered in quiet hours.
+  weeklyRecap,
+
+  /// Nightly reflection and the user's own alerts. Non-critical.
+  reflection,
   /// Daily self-taper check-in reminder. Non-critical: muted in quiet hours.
   taperCheckIn,
 }
@@ -26,6 +47,13 @@ extension NotificationKindPolicy on NotificationKind {
     NotificationKind.codeTimer ||
     NotificationKind.cravingCheck ||
     NotificationKind.taperCheckIn => false,
+    NotificationKind.logReminder ||
+    NotificationKind.swapWatch ||
+    NotificationKind.cravingPeak ||
+    NotificationKind.dailyCheckIn ||
+    NotificationKind.highRiskDate => false,
+    NotificationKind.weeklyRecap => false,
+    NotificationKind.reflection => false,
   };
 }
 
@@ -60,8 +88,22 @@ class NotificationPrefs {
   final RiskWindow quietHours;
   final bool hideSensitive;
 
+  /// Start minute inclusive, end minute exclusive (22:00-07:00 is quiet up to
+  /// 06:59 and loud again at 07:00); start == end means all day. The native
+  /// EveningCheckInReceiver.inQuietMinutes uses the same rule.
   bool inQuietHours(DateTime at) =>
-      quietHoursEnabled && quietHours.contains(at);
+      quietHoursEnabled &&
+      quietMinute(
+        quietHours.startMinutes,
+        quietHours.endMinutes,
+        at.hour * 60 + at.minute,
+      );
+
+  static bool quietMinute(int start, int end, int minute) {
+    if (start == end) return true;
+    if (start < end) return minute >= start && minute < end;
+    return minute >= start || minute < end;
+  }
 
   /// Critical kinds always pass; everything else is muted in quiet hours.
   bool allows(NotificationKind kind, DateTime at) =>

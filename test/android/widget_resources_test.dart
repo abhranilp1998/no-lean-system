@@ -31,7 +31,7 @@ void main() {
         'widget_neutral',
         'widget_action_sos',
         if (flag(3)) 'widget_title',
-        if (flag(4)) ...['widget_streak', 'widget_pledge'],
+        if (flag(4)) ...['widget_streak', 'widget_pledge', 'widget_own_words'],
         if (flag(5)) 'widget_action_craving',
         if (flag(6)) 'widget_action_relapse',
         if (flag(7)) 'widget_action_code',

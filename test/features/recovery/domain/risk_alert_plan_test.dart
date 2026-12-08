@@ -4,7 +4,10 @@ import 'package:no_lean/features/recovery/domain/risk_alert_plan.dart';
 import 'package:no_lean/features/recovery/domain/risk_window.dart';
 
 void main() {
-  const window = RiskWindow.defaultWindow(); // 17:00–21:00
+  const window = RiskWindow(
+    startMinutes: 17 * 60,
+    endMinutes: 21 * 60,
+  ); // 17:00–21:00
   final cleanSince = DateTime(2026, 10, 3, 9);
 
   RecoveryEvent craving(DateTime at, String trigger) => RecoveryEvent.create(
