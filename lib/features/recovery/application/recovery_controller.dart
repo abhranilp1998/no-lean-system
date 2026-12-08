@@ -40,6 +40,9 @@ import '../../zones/domain/danger_zone.dart';
 import '../../zones/domain/zone_entry.dart';
 import '../../zones/services/geofence_gateway.dart';
 import '../../zones/services/zone_entry_inbox.dart';
+import '../../reality_check/domain/reality_check_state.dart';
+import '../../reality_check/domain/reality_notifications.dart';
+import '../../reality_check/domain/reality_stats.dart';
 
 const defaultReasons = <String>[
   'I am done financing a habit that steals my evenings.',
@@ -93,7 +96,11 @@ class RecoveryController extends ChangeNotifier {
     Future<void> Function()? cancelCravingCheck,
     Future<bool> Function(UseCheck check)? scheduleUseCheck,
     Future<void> Function()? cancelUseCheck,
-  }) : _scheduleUseCheck =
+    Future<void> Function(List<RealityNotice> notices)? scheduleRealityNotices,
+  }) : _scheduleRealityNotices =
+           scheduleRealityNotices ??
+           NotificationService.instance.scheduleRealityNotices,
+       _scheduleUseCheck =
            scheduleUseCheck ?? NotificationService.instance.scheduleUseCheck,
        _cancelUseCheck =
            cancelUseCheck ?? NotificationService.instance.cancelUseCheck,
@@ -125,7 +132,12 @@ class RecoveryController extends ChangeNotifier {
   /// v16 adds `companion` (substances, triggers, reach-out texts, message
   /// history, slip notes). v13–v15 snapshots load with defaults.
   /// v17: (C) data fixes (see data_fixes_v12.dart), applied once on read.
-  static const stateVersion = 17;
+  /// v18 adds `realityCheck` (reality-check prefs, fact rotation and the
+  /// optional weight log). v2–v17 states load with defaults and lose nothing.
+  static const stateVersion = 18;
+
+  final Future<void> Function(List<RealityNotice> notices)
+  _scheduleRealityNotices;
 
   final Future<bool> Function(DateTime at) _scheduleCravingCheck;
   final Future<bool> Function(UseCheck check) _scheduleUseCheck;
@@ -226,6 +238,9 @@ class RecoveryController extends ChangeNotifier {
   /// Notes to self (state v14+). Shown only inside the app, behind the PIN.
   List<FutureLetter> futureLetters = [];
   CompanionState companion = const CompanionState();
+
+  /// Reality-check facts: prefs, rotation, optional weights (state v18).
+  RealityCheckState realityCheck = const RealityCheckState();
 
   /// In-app distance checks while NO LEAN is open (opt-in).
   bool zoneMonitoring = false;
@@ -398,6 +413,7 @@ class RecoveryController extends ChangeNotifier {
       zones = DangerZone.decodeList(map['zones']);
       futureLetters = _decodeLetters(map['futureLetters']);
       companion = CompanionState.fromJson(map['companion']);
+      realityCheck = RealityCheckState.fromJson(map['realityCheck']);
       relapseCooldownUntil = DateTime.tryParse(
         map['relapseCooldownUntil']?.toString() ?? '',
       );
@@ -426,6 +442,7 @@ class RecoveryController extends ChangeNotifier {
       unawaited(syncWidget());
       unawaited(_syncRiskNotifications());
       unawaited(_syncGeofences());
+      unawaited(_syncRealityNotices());
     } catch (_) {
       isLoaded = false;
       loadStatus = RecoveryLoadStatus.error;
@@ -699,6 +716,7 @@ class RecoveryController extends ChangeNotifier {
     'zones': zones.map((zone) => zone.toJson()).toList(),
     'futureLetters': futureLetters.map((l) => l.toJson()).toList(),
     'companion': companion.toJson(),
+    'realityCheck': realityCheck.toJson(),
     'zoneMonitoring': zoneMonitoring,
     'streetTiles': streetTiles,
     'positionNotification': positionNotification,
@@ -719,6 +737,7 @@ class RecoveryController extends ChangeNotifier {
     zones = DangerZone.decodeList(map['zones']);
     futureLetters = _decodeLetters(map['futureLetters']);
     companion = CompanionState.fromJson(map['companion']);
+    realityCheck = RealityCheckState.fromJson(map['realityCheck']);
     relapseCooldownUntil = DateTime.tryParse(
       map['relapseCooldownUntil']?.toString() ?? '',
     );
@@ -760,6 +779,7 @@ class RecoveryController extends ChangeNotifier {
             (before['events'] as List).length !=
                 (next['events'] as List).length) {
           unawaited(_syncRiskNotifications());
+          unawaited(_syncRealityNotices());
         }
         if (jsonEncode(before['zones']) != jsonEncode(next['zones']) ||
             before['backgroundGeofencing'] != next['backgroundGeofencing']) {
@@ -1025,6 +1045,7 @@ class RecoveryController extends ChangeNotifier {
     List<FutureLetter> importedLetters = const [],
     List<RecoveryEvent> importedHidden = const [],
     CompanionState? importedCompanion,
+    RealityCheckState? importedRealityCheck,
     Map<String, dynamic>? preferences,
     bool restorePreferences = false,
     String? pin,
@@ -1067,6 +1088,9 @@ class RecoveryController extends ChangeNotifier {
     futureLetters = [...futureLetters, ...newLetters];
     if (importedCompanion != null) {
       companion = companion.mergeImported(importedCompanion);
+    }
+    if (importedRealityCheck != null) {
+      realityCheck = realityCheck.mergeImported(importedRealityCheck);
     }
     if (restorePreferences && preferences != null) {
       final previousWindow = riskWindow;
@@ -1867,6 +1891,90 @@ class RecoveryController extends ChangeNotifier {
     }
     futureLetters = [...futureLetters, FutureLetter.create(text, at: _now())];
   });
+
+  /// Reality check (state v18) -----------------------------------------
+
+  /// His numbers for the fact templates, from the live history.
+  RealityStats get realityStats => RealityStats.compute(
+    events: events,
+    now: _now(),
+    dailySpend: dailySpend,
+    riskWindow: riskWindow,
+    streak: streak,
+    longestStreak: longestStreak,
+    weights: realityCheck.weights,
+  );
+
+  /// Rotates the Home fact when it is stale (or [force]). Every fact is
+  /// shown once before any repeats.
+  Future<void> rotateRealityFact({bool force = false}) async {
+    if (!isLoaded) return;
+    if (!force && !realityCheck.needsRotation(_now())) return;
+    try {
+      await _transaction(() {
+        realityCheck = realityCheck.next(_now());
+      });
+    } on RecoverySaveException {
+      /* The shell shows the non-blocking save error. */
+    }
+  }
+
+  /// Draws a hard fact for right after a logged use. Advances the same deck,
+  /// so it won't repeat on Home until every fact has been shown.
+  Future<String?> drawAfterLogFact() async {
+    if (!isLoaded || !realityCheck.afterLog) return null;
+    try {
+      await _transaction(() {
+        realityCheck = realityCheck.next(_now(), preferHard: true);
+      });
+    } on RecoverySaveException {
+      return realityCheck.currentId;
+    }
+    return realityCheck.currentId;
+  }
+
+  Future<void> setRealityCheckPrefs({
+    bool? homeCard,
+    bool? afterLog,
+    bool? notify,
+  }) async {
+    await _transaction(() {
+      realityCheck = realityCheck.copyWith(
+        homeCard: homeCard,
+        afterLog: afterLog,
+        notify: notify,
+      );
+    });
+    unawaited(_syncRealityNotices());
+  }
+
+  /// Optional weight log. Rejects values outside 25–300 kg.
+  Future<void> addWeight(double kg, {DateTime? at}) => _transaction(() {
+    realityCheck = realityCheck.withWeight(
+      WeightEntry(id: const Uuid().v4(), at: at ?? _now(), kg: kg),
+    );
+  });
+
+  Future<void> removeWeight(String id) => _transaction(() {
+    realityCheck = realityCheck.withoutWeight(id);
+  });
+
+  /// Next 7 days of fact notifications, or none when off. Quiet hours mute.
+  List<RealityNotice> get realityNoticePlan => realityCheck.notify
+      ? planRealityNotices(
+          now: _now(),
+          window: riskWindow,
+          muted: notificationPrefs.inQuietHours,
+        )
+      : const [];
+
+  Future<void> _syncRealityNotices() async {
+    try {
+      await _scheduleRealityNotices(realityNoticePlan);
+    } catch (_) {
+      /* Notifications never block local history. */
+    }
+  }
 
   Future<void> updateCompanion(
     CompanionState Function(CompanionState) change,

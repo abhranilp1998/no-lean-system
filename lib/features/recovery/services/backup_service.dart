@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../companion/domain/companion_state.dart';
+import '../../reality_check/domain/reality_check_state.dart';
 import '../../../core/services/feedback_preferences.dart';
 import '../../dashboard/domain/dashboard_notice_style.dart';
 import '../application/recovery_controller.dart';
@@ -34,6 +35,7 @@ class BackupPreview {
     this.letters = const [],
     this.withdrawal,
     this.companion,
+    this.realityCheck,
     this.hiddenDuplicates = const [],
     this.feedbackNotes,
   });
@@ -62,6 +64,10 @@ class BackupPreview {
 
   /// Companion data (backup format 11+). Merged on import.
   final CompanionState? companion;
+
+  /// Reality-check prefs and optional weight log (backup format 13+).
+  /// Weights merge by id on import; older backups have none.
+  final RealityCheckState? realityCheck;
 
   bool get hasPreferences => preferences != null && preferences!.isNotEmpty;
 }
@@ -104,7 +110,9 @@ class BackupService {
   /// message history, slip notes); older formats import without it.
   /// v12: (C) data fixes — dose amount/unit consistency, lean brands,
   /// double-tap dedupe. Older backups are fixed on read.
-  static const int currentBackupVersion = 12;
+  /// Format 13 adds `realityCheck` (reality-check prefs and the optional
+  /// weight log); older formats import without it.
+  static const int currentBackupVersion = 13;
   static const int maxBackupBytes = 5 * 1024 * 1024;
   static const int maxEventCount = 50000;
 
@@ -116,6 +124,7 @@ class BackupService {
     List<FutureLetter> letters = const [],
     Map<String, Object>? withdrawal,
     CompanionState? companion,
+    RealityCheckState? realityCheck,
     List<RecoveryEvent> hiddenDuplicates = const [],
     Object? feedbackNotes,
   }) {
@@ -128,6 +137,7 @@ class BackupService {
           letters: letters,
           withdrawal: withdrawal,
           companion: companion,
+          realityCheck: realityCheck,
           hiddenDuplicates: hiddenDuplicates,
           feedbackNotes: feedbackNotes,
         ),
@@ -143,6 +153,7 @@ class BackupService {
     List<FutureLetter> letters = const [],
     Map<String, Object>? withdrawal,
     CompanionState? companion,
+    RealityCheckState? realityCheck,
     List<RecoveryEvent> hiddenDuplicates = const [],
     Object? feedbackNotes,
   }) {
@@ -156,6 +167,7 @@ class BackupService {
       'excludedSecureData': const ['relapsePin', 'trustedContact'],
       'withdrawal': ?withdrawal,
       if (companion != null) 'companion': companion.toJson(),
+      if (realityCheck != null) 'realityCheck': realityCheck.toJson(),
       if (hiddenDuplicates.isNotEmpty)
         'hiddenDuplicates': hiddenDuplicates.map((e) => e.toJson()).toList(),
       'feedbackNotes': ?feedbackNotes,
@@ -461,6 +473,7 @@ class BackupService {
           if (map['futureLetters'] != null)
             'futureLetters': map['futureLetters'],
           if (map['companion'] != null) 'companion': map['companion'],
+          if (map['realityCheck'] != null) 'realityCheck': map['realityCheck'],
           if (map['hiddenDuplicates'] != null)
             'hiddenDuplicates': map['hiddenDuplicates'],
         };
@@ -553,6 +566,9 @@ class BackupService {
         withdrawal: map['withdrawal'],
         companion: map['companion'] is Map
             ? CompanionState.fromJson(map['companion'])
+            : null,
+        realityCheck: map['realityCheck'] is Map
+            ? RealityCheckState.fromJson(map['realityCheck'])
             : null,
         hiddenDuplicates: hidden,
         feedbackNotes: map['feedbackNotes'],

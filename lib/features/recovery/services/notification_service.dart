@@ -10,6 +10,7 @@ import 'package:timezone/timezone.dart' as tz;
 
 import '../../../core/theme/app_theme.dart';
 import '../../zones/domain/zone_entry_recency.dart';
+import '../../reality_check/domain/reality_notifications.dart';
 import '../domain/notification_policy.dart';
 import '../domain/risk_alert_plan.dart';
 import '../domain/risk_window.dart';
@@ -653,6 +654,61 @@ class NotificationService {
   Future<void> cancelCravingCheck() async {
     try {
       await _plugin.cancel(cravingCheckId);
+    } catch (_) {
+      // Optional on tests and unsupported platforms.
+    }
+  }
+
+  /// Reality-check facts (ids 840–846), one a day in the risk window.
+  /// Non-critical: the caller skips quiet hours. With "hide sensitive
+  /// content" on, the posted text is the neutral reminder.
+  Future<void> scheduleRealityNotices(List<RealityNotice> notices) async {
+    try {
+      await cancelRealityNotices();
+      if (notices.isEmpty) return;
+      await _initialize(requestPermission: true);
+      var exactAllowed = await exactAlarmsAllowed();
+      for (final notice in notices) {
+        final text = prefs.textFor(realityNoticeTitle, notice.body);
+        final mode = await scheduleWithExactFallback(
+          exactAllowed: exactAllowed,
+          schedule: (mode) => _plugin.zonedSchedule(
+            notice.id,
+            text.title,
+            text.body,
+            tz.TZDateTime.from(notice.at, tz.local),
+            NotificationDetails(
+              android: AndroidNotificationDetails(
+                'reality_check_v1',
+                'NO LEAN reality check',
+                channelDescription:
+                    'One sourced fact a day during your risk window',
+                importance: Importance.defaultImportance,
+                priority: Priority.defaultPriority,
+                visibility: lockScreenVisibility,
+                category: AndroidNotificationCategory.reminder,
+                ticker: neutralNotificationText.title,
+                styleInformation: BigTextStyleInformation(
+                  text.body,
+                  contentTitle: text.title,
+                ),
+              ),
+            ),
+            androidScheduleMode: mode,
+          ),
+        );
+        exactAllowed = mode == AndroidScheduleMode.exactAllowWhileIdle;
+      }
+    } catch (_) {
+      // Notifications never block local history.
+    }
+  }
+
+  Future<void> cancelRealityNotices() async {
+    try {
+      for (var id = realityNoticeFirstId; id <= realityNoticeLastId; id++) {
+        await _plugin.cancel(id);
+      }
     } catch (_) {
       // Optional on tests and unsupported platforms.
     }
