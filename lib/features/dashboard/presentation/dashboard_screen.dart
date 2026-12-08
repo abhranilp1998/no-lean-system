@@ -32,6 +32,7 @@ import '../../recovery/presentation/relapse_cooldown_screen.dart';
 import 'widgets/animated_counter.dart';
 import 'widgets/dashboard_notice_center.dart';
 import 'widgets/risk_window_banner.dart';
+import '../../reality_check/presentation/reality_check_widgets.dart';
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -233,6 +234,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ],
           ),
           const SizedBox(height: 22),
+          const RealityCheckCard(),
           Text(
             'ADAPTIVE INSIGHT',
             style: eyebrowStyle.copyWith(color: magenta),

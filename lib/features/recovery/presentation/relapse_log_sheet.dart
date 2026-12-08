@@ -19,6 +19,7 @@ import '../domain/mixing_safety_net.dart';
 import 'dose_safety_cards.dart';
 import 'peak_hour_gate_dialog.dart';
 import 'relapse_auth_dialog.dart';
+import '../../reality_check/presentation/reality_check_widgets.dart';
 import '../../cravings/presentation/craving_dialog.dart';
 
 /// Rounds "about [hours] h ago" to the minute; never in the future.
@@ -58,6 +59,7 @@ Future<void> quickLogUsed(
     actionLabel: 'ADD DETAILS',
     onAction: () => showRelapseLogSheet(context, source: source),
   );
+  await showRealityAfterLogSheet(context);
 }
 
 Future<void> showRelapseLogSheet(
@@ -109,6 +111,10 @@ Future<void> showRelapseLogSheet(
   // (B): any mixed save, from any entry point (dashboard, Tell, check-ins),
   // gets the safety net right away.
   if (result.mixed && context.mounted) await showMixingSafetyNetSheet(context);
+  // A hard fact right after the log (skipped when he went to SOS).
+  if (!result.openSos && context.mounted) {
+    await showRealityAfterLogSheet(context);
+  }
 }
 
 class RelapseLogSheet extends ConsumerStatefulWidget {
