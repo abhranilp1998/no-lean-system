@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'friend_lines.dart';
 import 'reality_facts.dart';
 
 /// One optional weight entry (kg). Weight logging is optional; a state with
@@ -49,6 +50,11 @@ class RealityCheckState {
     this.seen = const [],
     this.cycle = 0,
     this.weights = const [],
+    this.friendLines = true,
+    this.homeTurn = 0,
+    this.currentFriendId,
+    this.friendSeen = const [],
+    this.friendCycle = 0,
   });
 
   /// Rotating fact on Home.
@@ -67,11 +73,32 @@ class RealityCheckState {
   final int cycle;
   final List<WeightEntry> weights;
 
+  /// Show AP's own lines (mixed with facts). On by default.
+  final bool friendLines;
+
+  /// Home rotations so far. Every [homeFriendEvery]th shows an AP line.
+  final int homeTurn;
+
+  /// AP line deck (separate no-repeat rotation from the facts).
+  final String? currentFriendId;
+  final List<String> friendSeen;
+  final int friendCycle;
+
+  /// Home: 2 facts, then 1 AP line.
+  static const homeFriendEvery = 3;
+
   /// Home rotates to a new fact after this long, or on NEXT.
   static const rotateAfter = Duration(hours: 6);
 
   RealityFact? get current =>
       currentId == null ? null : realityFactsById[currentId];
+
+  FriendLine? get currentFriend =>
+      currentFriendId == null ? null : friendLinesById[currentFriendId];
+
+  /// Whether the Home card is showing an AP line right now.
+  bool get homeShowsFriend =>
+      friendLines && homeTurn % homeFriendEvery == 0 && currentFriend != null;
 
   List<WeightEntry> get sortedWeights =>
       [...weights]..sort((a, b) => a.at.compareTo(b.at));
@@ -85,6 +112,11 @@ class RealityCheckState {
     List<String>? seen,
     int? cycle,
     List<WeightEntry>? weights,
+    bool? friendLines,
+    int? homeTurn,
+    String? currentFriendId,
+    List<String>? friendSeen,
+    int? friendCycle,
   }) => RealityCheckState(
     homeCard: homeCard ?? this.homeCard,
     afterLog: afterLog ?? this.afterLog,
@@ -94,6 +126,11 @@ class RealityCheckState {
     seen: seen ?? this.seen,
     cycle: cycle ?? this.cycle,
     weights: weights ?? this.weights,
+    friendLines: friendLines ?? this.friendLines,
+    homeTurn: homeTurn ?? this.homeTurn,
+    currentFriendId: currentFriendId ?? this.currentFriendId,
+    friendSeen: friendSeen ?? this.friendSeen,
+    friendCycle: friendCycle ?? this.friendCycle,
   );
 
   bool needsRotation(DateTime now) =>
@@ -137,6 +174,59 @@ class RealityCheckState {
     );
   }
 
+  /// One Home rotation: advances the fact deck, or on every 3rd rotation
+  /// the AP-line deck (when AP lines are on). Both decks show every item
+  /// once before any repeat.
+  RealityCheckState nextHome(DateTime now) {
+    final turn = homeTurn + 1;
+    if (friendLines && turn % homeFriendEvery == 0) {
+      final drawn = _drawFriend(FriendPlace.home);
+      return copyWith(
+        homeTurn: turn,
+        shownAt: now,
+        currentFriendId: drawn.$1,
+        friendSeen: drawn.$2,
+        friendCycle: drawn.$3,
+      );
+    }
+    // A fact turn: advance the fact deck.
+    final base = next(now);
+    return base.copyWith(homeTurn: turn, shownAt: now);
+  }
+
+  /// Draws the next AP line allowed in [place], skipping repeats.
+  (String?, List<String>, int) _drawFriend(
+    FriendPlace place, {
+    String? notThis,
+  }) {
+    final ids = friendLinesFor(place).map((l) => l.id).toList();
+    if (ids.isEmpty) return (currentFriendId, friendSeen, friendCycle);
+    final known = ids.toSet();
+    var seenNow = friendSeen.where(known.contains).toList();
+    var cycleNow = friendCycle;
+    var pool = ids.where((id) => !seenNow.contains(id)).toList();
+    if (pool.isEmpty) {
+      cycleNow += 1;
+      seenNow = [];
+      final avoid = notThis ?? currentFriendId;
+      pool = ids.where((id) => id != avoid || ids.length == 1).toList();
+    }
+    final random = math.Random(cycleNow * 6151 + seenNow.length * 29 + 5);
+    final pick = pool[random.nextInt(pool.length)];
+    return (pick, [...seenNow, pick], cycleNow);
+  }
+
+  /// Next AP line for the after-log sheet; advances the AP deck.
+  RealityCheckState nextAfterLogFriend() {
+    if (!friendLines) return this;
+    final drawn = _drawFriend(FriendPlace.afterLog);
+    return copyWith(
+      currentFriendId: drawn.$1,
+      friendSeen: drawn.$2,
+      friendCycle: drawn.$3,
+    );
+  }
+
   RealityCheckState withWeight(WeightEntry entry) {
     if (!WeightEntry.isValidKg(entry.kg)) {
       throw ArgumentError(
@@ -169,6 +259,11 @@ class RealityCheckState {
     'seen': seen,
     'cycle': cycle,
     'weights': sortedWeights.map((w) => w.toJson()).toList(),
+    'friendLines': friendLines,
+    'homeTurn': homeTurn,
+    'currentFriendId': currentFriendId,
+    'friendSeen': friendSeen,
+    'friendCycle': friendCycle,
   };
 
   /// Missing or malformed values fall back to defaults; never throws.
@@ -178,7 +273,18 @@ class RealityCheckState {
     final weights = raw['weights'];
     final cycle = raw['cycle'];
     final currentId = raw['currentId'];
+    final homeTurn = raw['homeTurn'];
+    final friendSeen = raw['friendSeen'];
+    final friendCycle = raw['friendCycle'];
+    final currentFriendId = raw['currentFriendId'];
     return RealityCheckState(
+      friendLines: raw['friendLines'] != false,
+      homeTurn: homeTurn is int && homeTurn >= 0 ? homeTurn : 0,
+      currentFriendId: currentFriendId is String ? currentFriendId : null,
+      friendSeen: friendSeen is List
+          ? friendSeen.whereType<String>().toList()
+          : const [],
+      friendCycle: friendCycle is int && friendCycle >= 0 ? friendCycle : 0,
       homeCard: raw['homeCard'] != false,
       afterLog: raw['afterLog'] != false,
       notify: raw['notify'] == true,

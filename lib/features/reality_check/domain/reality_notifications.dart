@@ -1,4 +1,5 @@
 import '../../recovery/domain/risk_window.dart';
+import 'friend_lines.dart';
 import 'reality_facts.dart';
 
 /// Notification ids 840–846: one reality-check fact per day for the next 7
@@ -36,13 +37,22 @@ int realityNoticeMinute(RiskWindow window) =>
 
 /// Plans the next [realityNoticeDays] notices strictly after [now]. A notice
 /// that falls in quiet hours is skipped ([muted] returns true).
+///
+/// With [includeFriendLines], notices alternate by calendar day: even days a
+/// fact, odd days an AP line (substance-free wording only). Skipped days
+/// don't break the alternation, because it is keyed to the date.
 List<RealityNotice> planRealityNotices({
   required DateTime now,
   required RiskWindow window,
   bool Function(DateTime at)? muted,
+  bool includeFriendLines = false,
+  String? friendName,
 }) {
   final facts = notifiableFacts;
-  if (facts.isEmpty) return const [];
+  final friends = friendLinesFor(FriendPlace.notification);
+  if (facts.isEmpty && !(includeFriendLines && friends.isNotEmpty)) {
+    return const [];
+  }
   final minute = realityNoticeMinute(window);
   var day = DateTime(now.year, now.month, now.day);
   var first = DateTime(day.year, day.month, day.day, minute ~/ 60, minute % 60);
@@ -66,6 +76,20 @@ List<RealityNotice> planRealityNotices({
       at.month,
       at.day,
     ).difference(DateTime.utc(2020)).inDays;
+    if (includeFriendLines &&
+        friends.isNotEmpty &&
+        (dayNumber.isOdd || facts.isEmpty)) {
+      final line = friends[(dayNumber ~/ 2) % friends.length];
+      out.add(
+        RealityNotice(
+          id: realityNoticeFirstId + i,
+          at: at,
+          factId: line.id,
+          body: '${line.text} — ${friendSignature(friendName)}',
+        ),
+      );
+      continue;
+    }
     final fact = facts[dayNumber % facts.length];
     out.add(
       RealityNotice(

@@ -121,6 +121,21 @@ class RealityCheckScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 8),
           SettingToggle(
+            key: const ValueKey('reality-toggle-friend-lines'),
+            title: 'Lines from AP',
+            subtitle:
+                'AP\'s own words mixed in: every 3rd on Home, under the fact after a log, alternating in the daily notification',
+            value: rc.friendLines,
+            color: cyan,
+            onChanged: (on) => saveAction(
+              context,
+              () => ref
+                  .read(recoveryProvider)
+                  .setRealityCheckPrefs(friendLines: on),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SettingToggle(
             key: const ValueKey('reality-toggle-notify'),
             title: 'Daily fact notification',
             subtitle:

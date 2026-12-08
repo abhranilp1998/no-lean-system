@@ -1912,7 +1912,7 @@ class RecoveryController extends ChangeNotifier {
     if (!force && !realityCheck.needsRotation(_now())) return;
     try {
       await _transaction(() {
-        realityCheck = realityCheck.next(_now());
+        realityCheck = realityCheck.nextHome(_now());
       });
     } on RecoverySaveException {
       /* The shell shows the non-blocking save error. */
@@ -1925,7 +1925,9 @@ class RecoveryController extends ChangeNotifier {
     if (!isLoaded || !realityCheck.afterLog) return null;
     try {
       await _transaction(() {
-        realityCheck = realityCheck.next(_now(), preferHard: true);
+        realityCheck = realityCheck
+            .next(_now(), preferHard: true)
+            .nextAfterLogFriend();
       });
     } on RecoverySaveException {
       return realityCheck.currentId;
@@ -1941,12 +1943,14 @@ class RecoveryController extends ChangeNotifier {
     bool? homeCard,
     bool? afterLog,
     bool? notify,
+    bool? friendLines,
   }) async {
     await _transaction(() {
       realityCheck = realityCheck.copyWith(
         homeCard: homeCard,
         afterLog: afterLog,
         notify: notify,
+        friendLines: friendLines,
       );
     });
     unawaited(_syncRealityNotices());
@@ -1969,6 +1973,8 @@ class RecoveryController extends ChangeNotifier {
           now: _now(),
           window: riskWindow,
           muted: notificationPrefs.inQuietHours,
+          includeFriendLines: realityCheck.friendLines,
+          friendName: friendSignatureName,
         )
       : const [];
 
@@ -1978,6 +1984,16 @@ class RecoveryController extends ChangeNotifier {
     } catch (_) {
       /* Notifications never block local history. */
     }
+  }
+
+  /// Name for AP-line notifications, set by the UI from the saved SOS /
+  /// trusted contact (secure storage). Null or empty falls back to "AP".
+  String? friendSignatureName;
+
+  void setFriendSignatureName(String? name) {
+    if (name == friendSignatureName) return;
+    friendSignatureName = name;
+    unawaited(_syncRealityNotices());
   }
 
   Future<void> updateCompanion(

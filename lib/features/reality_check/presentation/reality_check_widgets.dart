@@ -1,9 +1,12 @@
+import '../../settings/services/trusted_contact_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_card.dart';
+import '../../companion/presentation/companion_common.dart';
 import '../../recovery/application/recovery_provider.dart';
+import '../domain/friend_lines.dart';
 import '../domain/reality_facts.dart';
 import '../domain/reality_stats.dart';
 import 'reality_check_screen.dart';
@@ -84,7 +87,55 @@ class RealityFactTile extends StatelessWidget {
   }
 }
 
-/// Home: the rotating surprise fact.
+/// The saved SOS / trusted contact name, ignoring the service's placeholder.
+String? contactDisplayName(TrustedContact? contact) {
+  final name = contact?.name.trim() ?? '';
+  return name.isEmpty || name == 'Trusted contact' ? null : name;
+}
+
+/// A line in AP's own voice, signed with the saved SOS contact name or "AP".
+class FriendLineTile extends ConsumerWidget {
+  const FriendLineTile({required this.line, this.large = false, super.key});
+
+  final FriendLine line;
+  final bool large;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final contact = ref.watch(trustedContactProvider).valueOrNull;
+    final name = contactDisplayName(contact);
+    return Column(
+      key: ValueKey('friend-line-${line.id}'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'FROM ${name.toUpperCase()}',
+          style: microStyle.copyWith(color: cyan, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          line.text,
+          style: TextStyle(
+            fontSize: large ? 16 : 14,
+            height: 1.4,
+            fontWeight: FontWeight.w700,
+            fontStyle: FontStyle.italic,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Align(
+          alignment: Alignment.centerRight,
+          child: Text(
+            '— $name',
+            style: microStyle.copyWith(color: cyan, fontSize: 10),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Home: the rotating surprise fact, with an AP line every 3rd rotation.
 class RealityCheckCard extends ConsumerStatefulWidget {
   const RealityCheckCard({super.key});
 
@@ -101,23 +152,48 @@ class _RealityCheckCardState extends ConsumerState<RealityCheckCard> {
     });
   }
 
+  void _syncSignature(TrustedContact? contact) {
+    final name = contactDisplayName(contact);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        ref.read(recoveryProvider).setFriendSignatureName(name?.trim());
+      }
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncSignature(ref.read(trustedContactProvider).valueOrNull);
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(
+      trustedContactProvider,
+      (_, next) => _syncSignature(next.valueOrNull),
+    );
     final recovery = ref.watch(recoveryProvider);
     if (!recovery.realityCheck.homeCard) return const SizedBox.shrink();
     final fact = recovery.realityCheck.current;
-    if (fact == null) return const SizedBox.shrink();
+    final friend = recovery.realityCheck.homeShowsFriend
+        ? recovery.realityCheck.currentFriend
+        : null;
+    if (fact == null && friend == null) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.only(bottom: 22),
       child: GlassCard(
         key: const ValueKey('reality-card'),
-        accent: realityColor(fact.category),
+        accent: friend != null ? cyan : realityColor(fact!.category),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text('REALITY CHECK', style: eyebrowStyle.copyWith(color: red)),
             const SizedBox(height: 8),
-            RealityFactTile(fact: fact, stats: recovery.realityStats),
+            if (friend != null)
+              FriendLineTile(line: friend)
+            else
+              RealityFactTile(fact: fact!, stats: recovery.realityStats),
             const SizedBox(height: 4),
             Row(
               mainAxisAlignment: MainAxisAlignment.end,
@@ -176,6 +252,13 @@ Future<void> showRealityAfterLogSheet(BuildContext context) async {
             ),
             const SizedBox(height: 14),
             RealityFactTile(fact: fact, stats: stats, large: true),
+            if (recovery.realityCheck.friendLines &&
+                recovery.realityCheck.currentFriend != null) ...[
+              const SizedBox(height: 16),
+              const Divider(color: panelRaised),
+              const SizedBox(height: 10),
+              FriendLineTile(line: recovery.realityCheck.currentFriend!),
+            ],
             const SizedBox(height: 16),
             FilledButton(
               key: const ValueKey('reality-after-log-done'),
