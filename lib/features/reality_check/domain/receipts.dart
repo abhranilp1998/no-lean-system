@@ -220,6 +220,7 @@ List<Receipt> computeReceipts({
   double spent30 = 0,
   double spentTotal = 0,
   List<DatedWriting> writings = const [],
+  List<DateTime> additionalActivity = const [],
 }) {
   final sorted = [...events]
     ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
@@ -293,6 +294,15 @@ List<Receipt> computeReceipts({
         .length;
     if (allCount >= ReceiptThresholds.clusterAllMin && allStart != null) {
       final band = _band(allStart, 2);
+      final minutes =
+          useTimes
+              .skip(useTimes.length - allCount)
+              .map((t) => (t.hour * 60 + t.minute - allStart! * 60) % 1440)
+              .toList()
+            ..sort();
+      final firstAt = RiskWindow.formatMinutes(allStart * 60 + minutes.first);
+      final lastAt = RiskWindow.formatMinutes(allStart * 60 + minutes.last);
+      final exact = firstAt == lastAt ? firstAt : '$firstAt–$lastAt';
       final tail = overall > allCount && useTimes.length > allCount
           ? ' $overall of all ${useTimes.length} fall in that window.'
           : '';
@@ -301,9 +311,9 @@ List<Receipt> computeReceipts({
           id: 'hour_cluster',
           kind: ReceiptKind.hourCluster,
           text:
-              'Your last $allCount uses were all $band.$tail Tonight is no different.',
+              'Your last $allCount uses were all $band.$tail Exact times: $exact. Put your check-in ahead of the first one.',
           notifyText:
-              'Your last $allCount slips were all $band. Tonight is no different.',
+              'Your last $allCount logged slips fell at $exact. Check in before that window.',
           afterLogText: 'Your last $allCount uses were all $band.',
         ),
       );
@@ -342,7 +352,7 @@ List<Receipt> computeReceipts({
           notifyText:
               'After a slip, you went back within 2 days $fast times out of $gaps.',
           afterLogText:
-              'After a use, you used again within 2 days $fast times out of $gaps. The next 48 hours decide this one.',
+              'After a use, you used again within 2 days $fast times out of $gaps.',
         ),
       );
     }
@@ -374,6 +384,7 @@ List<Receipt> computeReceipts({
   final sos = <DateTime>[];
   for (final e in past.where((e) => e.type == RecoveryEventType.sosStart)) {
     final t = e.timestamp.toLocal();
+    if (t.add(_sosToUse).isAfter(now)) continue;
     if (sos.isEmpty || t.difference(sos.last) > const Duration(minutes: 5)) {
       sos.add(t);
     }
@@ -399,12 +410,12 @@ List<Receipt> computeReceipts({
         Receipt(
           id: 'sos_works',
           kind: ReceiptKind.sosWorks,
-          text: '$head$tail It works when you press it.',
+          text: '$head$tail Open it early.',
           afterLogText: after == 0
               ? 'You opened SOS ${sos.length} times. Not once did you use in the 3 hours after. Open it next time before, not after.'
               : 'You opened SOS ${sos.length} times. Only $after of those ended in a use within 3 hours.',
           notifyText: after == 0
-              ? 'Every time you pressed SOS (${sos.length} times), you stayed clean for the next 3 hours. Press it.'
+              ? 'Every time you pressed SOS (${sos.length} times), you had no recorded slip in the next 3 hours. Press it.'
               : 'SOS: ${sos.length} times pressed, only $after slips after. Press it.',
         ),
       );
@@ -439,7 +450,7 @@ List<Receipt> computeReceipts({
         id: 'own_words_${ownWords.length}',
         kind: ReceiptKind.ownWords,
         text:
-            'On ${DateFormat('d MMM').format(w.at)} you wrote "$quote". You used ${_after(gap)}.',
+            'On ${DateFormat('d MMM, HH:mm').format(w.at.toLocal())} you wrote "$quote". Your next logged use was ${_after(gap)} (${DateFormat('d MMM, HH:mm').format(next)}). Decide what changes before the next repeat.',
       ),
     );
   }
@@ -503,7 +514,7 @@ List<Receipt> computeReceipts({
           id: 'longest_run',
           kind: ReceiptKind.longestRun,
           text: text,
-          afterLogText: 'Your record is $longest clean days. Day 1 starts now.',
+          afterLogText: 'Your record is $longest clean days.',
           notifyText:
               'Your record is $longest clean days. It ended on a ${DateFormat('EEEE').format(last)} ${_partOfDay(last)}. Beat it.',
         ),
@@ -589,8 +600,13 @@ List<Receipt> computeReceipts({
   if (past.isNotEmpty) {
     final first = _day(past.first.timestamp.toLocal());
     final active = <String>{};
-    for (final e in past.where((e) => _activity.contains(e.type))) {
-      final t = e.timestamp.toLocal();
+    final activityTimes = [
+      for (final e in past)
+        if (_activity.contains(e.type)) e.timestamp,
+      ...additionalActivity.where((at) => !at.isAfter(now)),
+    ];
+    for (final at in activityTimes) {
+      final t = at.toLocal();
       if (!riskWindow.contains(t)) continue;
       // An overnight window belongs to the evening it started.
       final key =
@@ -603,7 +619,15 @@ List<Receipt> computeReceipts({
     var silent = 0;
     var evenings = 0;
     for (var i = 1; i <= 30; i++) {
-      final d = _day(now).subtract(Duration(days: i));
+      final d = DateTime(now.year, now.month, now.day - i);
+      final end = DateTime(
+        d.year,
+        d.month,
+        d.day + (riskWindow.spansMidnight ? 1 : 0),
+        0,
+        riskWindow.endMinutes,
+      );
+      if (end.isAfter(now)) continue;
       if (d.isBefore(first)) break;
       evenings++;
       if (!active.contains(dateKey(d))) silent++;
@@ -614,9 +638,9 @@ List<Receipt> computeReceipts({
           id: 'silent_evenings',
           kind: ReceiptKind.silentEvenings,
           text:
-              'You went quiet on $silent of your last $evenings risk evenings. No check-in, no craving logged, nothing. Silence is where it wins.',
+              'Your log is blank for $silent of your last $evenings risk windows. Tonight, put an answer on the record before the window closes.',
           notifyText:
-              'You went quiet on $silent of your last $evenings evenings. Not tonight. Check in.',
+              '$silent of your last $evenings risk windows have no record. Check in tonight.',
         ),
       );
     }

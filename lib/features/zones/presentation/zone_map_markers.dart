@@ -8,8 +8,6 @@ import '../../../core/theme/no_lean_visuals.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../domain/danger_zone.dart';
 
-enum MapMode { street, fallback, grid, tilesOff }
-
 /// Glow ring + core circle for one zone.
 List<CircleMarker> zoneCircles(LatLng point, double radiusMeters) => [
   CircleMarker(
@@ -31,18 +29,11 @@ List<CircleMarker> zoneCircles(LatLng point, double radiusMeters) => [
 ];
 
 class MapStatusChip extends StatelessWidget {
-  const MapStatusChip({required this.mode, super.key});
-
-  final MapMode mode;
+  const MapStatusChip({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final (label, color, icon) = switch (mode) {
-      MapMode.street => ('OSM // LIVE + CACHE', cyan, Icons.public),
-      MapMode.fallback => ('NO SIGNAL // GRID FALLBACK', toxic, Icons.grid_on),
-      MapMode.grid => ('OFFLINE GRID', toxic, Icons.grid_on),
-      MapMode.tilesOff => ('TILES OFF // NO NETWORK', toxic, Icons.public_off),
-    };
+    final (label, color, icon) = const ('OFFLINE GRID', toxic, Icons.grid_on);
     return DecoratedBox(
       key: const ValueKey('map-status'),
       decoration: BoxDecoration(

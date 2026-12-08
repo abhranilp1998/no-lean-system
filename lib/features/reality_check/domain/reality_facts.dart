@@ -729,3 +729,15 @@ const realityFacts = <RealityFact>[
 final Map<String, RealityFact> realityFactsById = {
   for (final fact in realityFacts) fact.id: fact,
 };
+
+/// A short after-save pool with immediate safety relevance.
+final afterLogFacts = [
+  for (final fact in realityFacts)
+    if (const {
+      'danger_benzo_mix',
+      'danger_alcohol_mix',
+      'danger_tolerance',
+      'danger_signs',
+    }.contains(fact.id))
+      fact,
+];

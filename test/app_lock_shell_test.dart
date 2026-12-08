@@ -126,4 +126,38 @@ void main() {
     );
     expect(toggle, findsOneWidget);
   });
+
+  testWidgets('after a slip log the next unlock opens its autopsy once; '
+      'LATER keeps it owed and it never jumps up again', (tester) async {
+    final controller = await pumpApp(tester, now: outsideWindow, pin: '2468');
+    await controller.recordRelapse(pin: '2468', tryBiometrics: false);
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('LOCKED AFTER RELAPSE LOG'), findsOneWidget);
+    expect(
+      find.text('SLIP AUTOPSY'),
+      findsNothing,
+      reason: 'never on top of the relock',
+    );
+
+    await unlockWithPin(tester, '2468');
+    // The slip review (#31) opens first; the autopsy waits for it to close.
+    final sheet = find.byType(BottomSheet);
+    if (sheet.evaluate().isNotEmpty) {
+      expect(find.text('SLIP AUTOPSY'), findsNothing);
+      Navigator.of(tester.element(sheet)).pop();
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('SLIP AUTOPSY'), findsOneWidget);
+    final slipId = controller.events
+        .lastWhere((e) => e.type.name == 'relapse')
+        .id;
+    expect(controller.reflectionSettings.autopsyOffered, contains(slipId));
+
+    await tester.tap(find.byKey(const ValueKey('autopsy-later')));
+    await tester.pumpAndSettle();
+    expect(find.text('SLIP AUTOPSY'), findsNothing);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(controller.reflectionContent.entries, isEmpty, reason: 'still owed');
+  });
 }

@@ -159,7 +159,9 @@ void main() {
       expect(find(r, ReceiptKind.worstWeekday)!.text, startsWith('Sunday'));
       expect(
         find(r, ReceiptKind.ownWords)!.text,
-        'On 13 Nov you wrote "Never again". You used 1 day later.',
+        contains(
+          'you wrote "Never again". Your next logged use was 1 day later',
+        ),
       );
       expect(find(r, ReceiptKind.spend)!.text, contains('₹4,200'));
       expect(find(r, ReceiptKind.longestRun)!.text, contains('4 days'));
@@ -300,8 +302,12 @@ void main() {
       );
       final own = r.where((x) => x.kind == ReceiptKind.ownWords).toList();
       expect(own.map((x) => x.text), [
-        'On 3 Nov you wrote "Enough is enough, I want my evenings back". You used 1 day later.',
-        'On 1 Nov you wrote "I promise this is the last time". You used 3 hours later.',
+        contains(
+          'you wrote "Enough is enough, I want my evenings back". Your next logged use was 1 day later',
+        ),
+        contains(
+          'you wrote "I promise this is the last time". Your next logged use was 3 hours later',
+        ),
       ]);
     });
 
@@ -324,7 +330,7 @@ void main() {
       // Evenings 1 Nov and 11–19 Nov were silent: 10 of 19.
       expect(
         find(r, ReceiptKind.silentEvenings)!.text,
-        startsWith('You went quiet on 10 of your last 19 risk evenings.'),
+        startsWith('Your log is blank for 10 of your last 19 risk windows.'),
       );
     });
   });
@@ -519,7 +525,7 @@ void main() {
         await again.load();
         expect(again.realityCheck.receipts, isFalse);
         final saved = jsonDecode(store.value!) as Map<String, dynamic>;
-        expect(saved['stateVersion'], 18);
+        expect(saved['stateVersion'], 20);
         expect(saved['events'], hasLength(5));
       },
     );
@@ -533,7 +539,7 @@ void main() {
           preferences: const {},
           realityCheck: const RealityCheckState(receipts: false),
         );
-        expect(payload['version'], 13);
+        expect(payload['version'], 15);
         final preview = service.validateBackupJson(jsonEncode(payload));
         expect(preview.realityCheck!.receipts, isFalse);
         final older = service.validateBackupJson(

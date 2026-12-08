@@ -19,6 +19,9 @@ class HomeWidgetService {
     required bool hasPledgedToday,
     bool privacy = false,
     RiskWindow? riskWindow,
+    DateTime? lastPledge,
+    String? moneyKept,
+    String ownWords = '',
   }) async {
     try {
       await channel.invokeMethod<void>(
@@ -32,6 +35,9 @@ class HomeWidgetService {
           privacy: privacy,
           riskStartMinutes: riskWindow?.startMinutes,
           riskEndMinutes: riskWindow?.endMinutes,
+          lastPledge: lastPledge,
+          moneyKept: privacy ? null : moneyKept,
+          ownWords: ownWords,
         ),
       );
     } catch (_) {

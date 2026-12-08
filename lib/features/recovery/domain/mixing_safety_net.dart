@@ -3,23 +3,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'relapse_log_entry.dart';
 
-/// (B) What the mixing / overdose safety net offers. Contact first, always;
-/// 112 only behind a second tap. No hotline buttons anywhere else.
-enum MixingSafetyNet { off, contactOnly, contactAnd112 }
+/// Whether older in-app safety cards offer a shortcut to the SOS contact.
+enum MixingSafetyNet { off, contactOnly }
 
 extension MixingSafetyNetCopy on MixingSafetyNet {
   String get label => switch (this) {
     MixingSafetyNet.off => 'Off',
     MixingSafetyNet.contactOnly => 'SOS contact only',
-    MixingSafetyNet.contactAnd112 => 'SOS contact, then 112',
   };
 
   bool get showsContact => this != MixingSafetyNet.off;
-  bool get shows112 => this == MixingSafetyNet.contactAnd112;
 }
 
 const mixingSafetyNetKey = 'mixing_safety_net_v1';
-const defaultMixingSafetyNet = MixingSafetyNet.contactAnd112;
+const defaultMixingSafetyNet = MixingSafetyNet.contactOnly;
 
 MixingSafetyNet parseMixingSafetyNet(String? raw) =>
     MixingSafetyNet.values.where((v) => v.name == raw).firstOrNull ??

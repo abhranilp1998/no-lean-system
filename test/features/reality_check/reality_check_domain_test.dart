@@ -237,7 +237,7 @@ void main() {
           expect(window.contains(n.at), isTrue);
           expect(n.at.isAfter(now), isTrue);
         }
-        expect(plan.first.at, DateTime(2026, 12, 9, 18, 36));
+        expect(plan.first.at, DateTime(2026, 12, 9, 19));
         expect(plan.map((n) => n.factId).toSet().length, greaterThan(1));
         final muted = planRealityNotices(
           now: now,
@@ -277,7 +277,7 @@ void main() {
         expect(c.dailySpend, 250);
         expect(c.events.where((e) => e.id == 'a'), hasLength(1));
         final saved = jsonDecode(store.value!) as Map<String, dynamic>;
-        expect(saved['stateVersion'], 18);
+        expect(saved['stateVersion'], 20);
         expect(saved['futureUnknownKey'], {'keep': true});
         expect(saved['realityCheck'], isA<Map>());
       },
@@ -323,7 +323,7 @@ void main() {
         preferences: const {},
         realityCheck: rc,
       );
-      expect(payload['version'], 13);
+      expect(payload['version'], 15);
       final preview = service.validateBackupJson(jsonEncode(payload));
       expect(preview.realityCheck!.weights.single.id, 'w1');
       final old = service.validateBackupJson(

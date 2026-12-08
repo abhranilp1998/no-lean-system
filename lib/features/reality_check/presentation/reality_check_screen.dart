@@ -11,6 +11,8 @@ import '../domain/reality_check_state.dart';
 import '../domain/reality_facts.dart';
 import '../domain/reality_stats.dart';
 import '../domain/receipts.dart';
+import '../domain/recovery_receipts.dart';
+import '../../reflection/presentation/fix_your_life_screen.dart';
 import 'reality_check_widgets.dart';
 
 /// Every fact, grouped by category, each with its source. Works offline.
@@ -27,6 +29,11 @@ class RealityCheckScreen extends ConsumerWidget {
     final rc = recovery.realityCheck;
     final stats = recovery.realityStats;
     final List<Receipt> receipts = recovery.receipts;
+    final moneyGoal = recovery.reflection.content.life.moneyGoal;
+    final money = moneyGoal == null
+        ? null
+        : moneyToThing(stats.spent30, moneyGoal.item, moneyGoal.price);
+    final court = weeklyCourt(recovery.events, DateTime.now());
     final v = stats.values;
     final numbers = <(String, String?)>[
       ('Spent', v['spentTotal']),
@@ -51,11 +58,6 @@ class RealityCheckScreen extends ConsumerWidget {
         key: const ValueKey('reality-screen'),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
-          Text(
-            'No comfort. Sourced facts, your numbers where the app has them. Everything is on this phone.',
-            style: const TextStyle(color: muted, fontSize: 12, height: 1.4),
-          ),
-          const SizedBox(height: 14),
           GlassCard(
             key: const ValueKey('reality-numbers'),
             accent: red,
@@ -127,6 +129,61 @@ class RealityCheckScreen extends ConsumerWidget {
               ),
             ),
           ],
+          if (rc.receipts) ...[
+            const SizedBox(height: 12),
+            GlassCard(
+              key: const ValueKey('weekly-court'),
+              accent: red,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'WEEKLY COURT',
+                    style: eyebrowStyle.copyWith(color: red),
+                  ),
+                  const SizedBox(height: 8),
+                  for (final line in court.evidence)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Text(line),
+                    ),
+                  Text('VERDICT', style: eyebrowStyle.copyWith(color: red)),
+                  const SizedBox(height: 5),
+                  Text(court.verdict),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            GlassCard(
+              key: const ValueKey('money-to-things'),
+              accent: toxic,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'WHAT THAT MONEY COULD BUY',
+                    style: eyebrowStyle.copyWith(color: toxic),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    money ??
+                        (moneyGoal == null
+                            ? 'Add something you want and its price to compare it with your spend.'
+                            : 'Log a cost or set your daily spend to see the comparison.'),
+                  ),
+                  if (moneyGoal == null)
+                    TextButton(
+                      onPressed: () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => const FixYourLifeScreen(),
+                        ),
+                      ),
+                      child: const Text('SET A MONEY GOAL'),
+                    ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 12),
           _WeightCard(state: rc),
           const SizedBox(height: 12),
@@ -159,8 +216,7 @@ class RealityCheckScreen extends ConsumerWidget {
           SettingToggle(
             key: const ValueKey('reality-toggle-friend-lines'),
             title: 'Lines from AP',
-            subtitle:
-                'AP\'s own words mixed in: every 3rd on Home, under the fact after a log, alternating in the daily notification',
+            subtitle: 'Every third Home card and some daily notifications',
             value: rc.friendLines,
             color: cyan,
             onChanged: (on) => saveAction(
@@ -195,6 +251,22 @@ class RealityCheckScreen extends ConsumerWidget {
             onChanged: (on) => saveAction(
               context,
               () => ref.read(recoveryProvider).setRealityCheckPrefs(notify: on),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SettingToggle(
+            key: const ValueKey('reality-toggle-ambush'),
+            title: 'Evening ambush',
+            subtitle: rc.receipts
+                ? 'One check-in near your most common logged hours, unless you already checked in.'
+                : 'Enable receipts to schedule a check-in from your history.',
+            value: rc.ambush && rc.receipts,
+            color: red,
+            onChanged: (on) => saveAction(
+              context,
+              () => ref
+                  .read(recoveryProvider)
+                  .setRealityCheckPrefs(ambush: on, receipts: on ? true : null),
             ),
           ),
           for (final category in RealityCategory.values) ...[

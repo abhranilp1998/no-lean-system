@@ -84,7 +84,7 @@ class _BackupPreviewSheetState extends State<BackupPreviewSheet> {
                   _Row(
                     'Oldest Record',
                     preview.oldestEventDate != null
-                        ? format.format(preview.oldestEventDate!)
+                        ? format.format(preview.oldestEventDate!.toLocal())
                         : 'N/A',
                     muted,
                   ),
@@ -92,7 +92,7 @@ class _BackupPreviewSheetState extends State<BackupPreviewSheet> {
                   _Row(
                     'Newest Record',
                     preview.newestEventDate != null
-                        ? format.format(preview.newestEventDate!)
+                        ? format.format(preview.newestEventDate!.toLocal())
                         : 'N/A',
                     muted,
                   ),

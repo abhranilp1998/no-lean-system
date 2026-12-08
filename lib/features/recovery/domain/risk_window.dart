@@ -5,7 +5,7 @@ class RiskWindow {
 
   const RiskWindow.defaultWindow()
     : startMinutes = 17 * 60,
-      endMinutes = 21 * 60;
+      endMinutes = 22 * 60;
 
   static const minutesPerDay = 24 * 60;
 

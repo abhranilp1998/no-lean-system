@@ -130,3 +130,57 @@ places; private mode still posts the neutral text). Toggle: "Receipts from
 your own log", on by default. Benzo-only, alcohol-only and "other" logs never
 count as a use or break a clean run. The mixing receipt's safety claim rests
 on the benzo/alcohol facts above (FDA boxed warning).
+
+## Personal evidence and timing
+
+The strongest prompt here is the phone’s own record. It can report an occurred time,
+a logged cost, a saved pledge or a quote the person wrote. An empty window has no
+recorded activity. A craving or SOS outcome says what was subsequently logged
+within three hours. These figures do not establish what happened off the phone
+or whether a particular app action caused the outcome.
+
+| Evidence | How it is used |
+|---|---|
+| Nahum-Shani and colleagues describe selecting a decision point, tailoring variables and an intervention option for real-time support | The evening check-in uses clock hours from logged occurrences, a single lead-in and a response check. The exact rules below are product choices. [Annals of Behavioral Medicine, 2018](https://doi.org/10.1007/s12160-016-9830-8) |
+| A review of ambulatory opioid assessment found associations between momentary cravings and subsequent opioid use in some studies | High-intensity cravings get a short on-device lookback and direct SOS. The 8/10 cut-off and three-hour window describe this feature. [Current Addiction Reports, 2021](https://pmc.ncbi.nlm.nih.gov/articles/PMC7778403/) |
+| NIDA’s language guidance and SAMHSA’s stigma review link stigmatizing language and shame with barriers to disclosing use and seeking care | The app gives exact receipts and calls for one action. The post-log sheet uses a sourced safety fact and SOS. [NIDA Words Matter](https://nida.nih.gov/sites/default/files/words_matter_handout.pdf), [SAMHSA Stigma and Language](https://www.samhsa.gov/substance-use/treatment/stigma-language) |
+| Reduced tolerance and combined sedatives increase overdose risk | The week-one card reports the person’s elapsed-time gaps. Mixing and after-log screens offer their SOS contact and direct them to a hospital for urgent signs. [CDC Overdose Prevention](https://www.cdc.gov/overdose-prevention/manage-treat-pain/reduce-risks.html), [SAMHSA Overdose Prevention and Response Toolkit](https://www.cdc.gov/overdose-prevention/media/pdfs/2024/04/SAMHSA-overdose-prevention-response-toolkit.pdf) |
+
+### What the phone counts
+
+- **Evening ambush.** Compare two- and three-hour local clock bands against the
+  last 30 days of timed lean use. When that sample has fewer than five events,
+  use all timed lean history. Ties favor the shorter band, then the earlier
+  starting hour. The alert window opens 60 minutes before the winning band
+  and ends when it closes. One Android reminder per window at most. A recorded
+  check-in, nightly reflection, SOS start or lean use in the check-in period
+  suppresses it. A notification answer still pending import also suppresses it.
+  Quiet hours can delay delivery within the same window or suppress it altogether.
+  Android receives a per-date plan computed on the phone, including the point
+  where an old log drops outside the moving sample. The settled weekday plan
+  repeats once the known 30-day sample has aged out. Android alarm permissions,
+  battery limits and a force stop can affect delivery.
+- **Sunday and week one.** Sunday’s scheduled check-in is an hour earlier.
+  The daily reality notice can use a harder sourced fact. On days six through
+  eight, the Home warning requires at least two past gaps where a seven-day run
+  ended before day nine. Historical gaps use occurrence times, with no time
+  invented for date-only legacy records.
+- **Cravings and SOS.** Count earlier intensity 8–10 cravings with a full
+  three-hour follow-up available. The current craving stays out of the
+  denominator. A use after the recorded craving counts once for that craving.
+  SOS openings within five minutes of one another collapse into one session.
+  The screen reports a logged association and offers the SOS button.
+- **Pledges and reflection.** Use the first pledge of each local day. A use
+  counts against it only if it happened later that day. Repeat pledge taps
+  do not inflate the denominator. The in-app quotes include saved, available
+  nightly reflection answers that pass the existing quotation filter. They
+  stay off the lock screen and out of notifications.
+- **Money and weekly court.** Compare logged spend and explicit daily-spend
+  estimates to the item's price entered under Fix Your Life. The court uses
+  the last seven local calendar dates, including the current date. The verdict
+  asks for a concrete next move. There is no automated purchase or message.
+
+These rules run locally. The Android release omits Internet permission. The
+danger-zone map uses its offline grid and saved pins. Source links are stored
+with the facts, and the action to contact a person opens the phone's dialer
+or messaging app.

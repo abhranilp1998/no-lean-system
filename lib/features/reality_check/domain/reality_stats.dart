@@ -36,9 +36,7 @@ bool isLeanUse(RecoveryEvent event) {
   final raw = event.metadata['relapseType'];
   if (raw == null) return true;
   final type = RelapseTypeLabel.fromName(raw);
-  return type == RelapseType.fullLean ||
-      type == RelapseType.partial ||
-      type == RelapseType.leanPlusAlcohol;
+  return type?.isLean ?? false;
 }
 
 /// Numbers from his own log that the fact templates can use. Every value is

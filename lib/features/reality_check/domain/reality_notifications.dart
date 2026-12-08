@@ -2,6 +2,7 @@ import '../../recovery/domain/risk_window.dart';
 import 'friend_lines.dart';
 import 'reality_facts.dart';
 import 'receipts.dart';
+import 'recovery_receipts.dart';
 
 /// Notification ids 840–846: one reality-check fact per day for the next 7
 /// days. Rescheduled on every app start and settings change, so the facts
@@ -50,6 +51,7 @@ List<RealityNotice> planRealityNotices({
   bool Function(DateTime at)? muted,
   bool includeFriendLines = false,
   String? friendName,
+  bool Function(DateTime at)? daySeven,
   List<Receipt> receipts = const [],
 }) {
   final facts = notifiableFacts;
@@ -67,21 +69,20 @@ List<RealityNotice> planRealityNotices({
     if (mine.isNotEmpty) 'receipt',
   ];
   final minute = realityNoticeMinute(window);
+  DateTime scheduledOn(DateTime day) {
+    final adjusted = day.weekday == DateTime.sunday
+        ? sundayCheckInMinute(minute)
+        : minute;
+    return DateTime(day.year, day.month, day.day, 0, adjusted);
+  }
+
   var day = DateTime(now.year, now.month, now.day);
-  var first = DateTime(day.year, day.month, day.day, minute ~/ 60, minute % 60);
-  if (!first.isAfter(now)) {
-    day = day.add(const Duration(days: 1));
-    first = DateTime(day.year, day.month, day.day, minute ~/ 60, minute % 60);
+  if (!scheduledOn(day).isAfter(now)) {
+    day = DateTime(day.year, day.month, day.day + 1);
   }
   final out = <RealityNotice>[];
   for (var i = 0; i < realityNoticeDays; i++) {
-    final at = DateTime(
-      first.year,
-      first.month,
-      first.day + i,
-      first.hour,
-      first.minute,
-    );
+    final at = scheduledOn(DateTime(day.year, day.month, day.day + i));
     if (muted?.call(at) ?? false) continue;
     // Day number since epoch keeps neighbouring days on different facts.
     final dayNumber = DateTime.utc(
@@ -89,6 +90,31 @@ List<RealityNotice> planRealityNotices({
       at.month,
       at.day,
     ).difference(DateTime.utc(2020)).inDays;
+    if (daySeven?.call(at) ?? false) {
+      out.add(
+        RealityNotice(
+          id: realityNoticeFirstId + i,
+          at: at,
+          factId: 'week_one',
+          body:
+              'Two or more of your past runs ended shortly after day seven. Check your record before tonight.',
+        ),
+      );
+      continue;
+    }
+    if (at.weekday == DateTime.sunday) {
+      final hard = facts.where((fact) => fact.hard).toList();
+      final sunday = hard[dayNumber % hard.length];
+      out.add(
+        RealityNotice(
+          id: realityNoticeFirstId + i,
+          at: at,
+          factId: sunday.id,
+          body: sunday.notifyText!,
+        ),
+      );
+      continue;
+    }
     final slot = slots[dayNumber % slots.length];
     if (slot == 'receipt') {
       final r = mine[(dayNumber ~/ slots.length) % mine.length];

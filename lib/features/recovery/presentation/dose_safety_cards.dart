@@ -63,8 +63,7 @@ class DoseWarningCard extends StatelessWidget {
   }
 }
 
-/// (B) Contact first: "Ping my SOS contact now" is the big button. 112 is
-/// behind a second tap (reveal, then call), and only when the setting allows.
+/// Contact shortcut for mixing and overdose guidance.
 class MixingSafetyNetCard extends ConsumerStatefulWidget {
   const MixingSafetyNetCard({this.launcher, this.contact, super.key});
 
@@ -80,8 +79,6 @@ class MixingSafetyNetCard extends ConsumerStatefulWidget {
 }
 
 class _MixingSafetyNetCardState extends ConsumerState<MixingSafetyNetCard> {
-  bool _show112 = false;
-
   Future<void> _open(Uri uri, String failure) async {
     bool opened;
     try {
@@ -138,36 +135,12 @@ class _MixingSafetyNetCardState extends ConsumerState<MixingSafetyNetCard> {
               style: TextStyle(color: muted, fontSize: 11),
             ),
           ),
-        if (net.shows112) ...[
-          const SizedBox(height: 6),
-          if (!_show112)
-            TextButton(
-              key: const ValueKey('mixing-reveal-112'),
-              onPressed: () => setState(() => _show112 = true),
-              child: const Text('NOT BREATHING RIGHT? EMERGENCY OPTIONS'),
-            )
-          else
-            OutlinedButton.icon(
-              key: const ValueKey('call-112'),
-              onPressed: () => _open(
-                Uri(scheme: 'tel', path: emergencyNumber),
-                'COULD NOT OPEN DIALER // CALL $emergencyNumber MANUALLY.',
-              ),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: red,
-                side: const BorderSide(color: red),
-                minimumSize: const Size.fromHeight(44),
-              ),
-              icon: const Icon(Icons.call),
-              label: const Text('CALL $emergencyNumber NOW'),
-            ),
-        ],
       ],
     );
   }
 }
 
-/// Overdose signs and first steps, with a one-tap 112 call. Shown whenever
+/// Overdose signs and first steps, with a shortcut to a trusted contact. Shown whenever
 /// a logging warning fires.
 class OverdoseSignsCard extends StatelessWidget {
   const OverdoseSignsCard({this.launcher, this.contact, super.key});
@@ -186,7 +159,7 @@ class OverdoseSignsCard extends StatelessWidget {
   ];
 
   static const steps = [
-    'Ping your SOS contact now. If breathing is slow or stopped, call $emergencyNumber.',
+    'If they are hard to wake or breathing slowly, get emergency help at a hospital now. Ask your SOS contact to stay with you while help is arranged.',
     'Lay them on their side so they cannot choke.',
     'Give naloxone if you have it. Stay until help arrives.',
   ];
@@ -221,32 +194,8 @@ class OverdoseSignsCard extends StatelessWidget {
   }
 }
 
-/// (B) Shown after any mixed relapse save. Contact first; 112 stays behind
-/// the card's own second tap.
-Future<void> showMixingSafetyNetSheet(BuildContext context) =>
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        child: Padding(
-          key: const ValueKey('mixing-after-save'),
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'You mixed. Please let someone know tonight.',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 12),
-              const MixingSafetyNetCard(),
-              TextButton(
-                onPressed: () => Navigator.pop(ctx),
-                child: const Text('CLOSE'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+/// Superseded: the mixing safety card is now raised by the controller after
+/// any save (every entry point, one card per save) and shown full-screen by
+/// the app shell as `MixingAlertScreen`. Kept as a no-op so existing callers
+/// (the relapse log and edit sheets) don't show a second, older sheet.
+Future<void> showMixingSafetyNetSheet(BuildContext context) async {}

@@ -119,9 +119,9 @@ void main() {
     );
     await _openZones(tester);
 
-    // Street tiles are on by default: OSM layer + mandatory attribution.
-    await _waitFor(tester, find.byKey(const ValueKey('osm-tiles')));
-    expect(find.byKey(const ValueKey('osm-attribution')), findsOneWidget);
+    await _waitFor(tester, find.text('OFFLINE GRID'));
+    expect(find.byKey(const ValueKey('osm-tiles')), findsNothing);
+    expect(find.byKey(const ValueKey('osm-attribution')), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey('zones-locate')));
     await _settle(tester, 15);

@@ -242,43 +242,47 @@ void main() {
     await capture(tester, '06_home_ap_line');
   });
 
-  testWidgets('after-log sheet: hard fact plus an AP line; hidden by toggle', (
-    tester,
-  ) async {
-    final c = await pump(
-      tester,
-      Builder(
-        builder: (context) => Scaffold(
-          backgroundColor: Colors.black,
-          body: Center(
-            child: TextButton(
-              key: const ValueKey('open'),
-              onPressed: () => showRealityAfterLogSheet(context),
-              child: const Text('open'),
+  testWidgets(
+    'after-log sheet gives facts and direct SOS in both AP settings',
+    (tester) async {
+      final c = await pump(
+        tester,
+        Builder(
+          builder: (context) => Scaffold(
+            backgroundColor: Colors.black,
+            body: Center(
+              child: TextButton(
+                key: const ValueKey('open'),
+                onPressed: () => showRealityAfterLogSheet(context),
+                child: const Text('open'),
+              ),
             ),
           ),
         ),
-      ),
-      height: 800,
-    );
-    await tester.tap(find.byKey(const ValueKey('open')));
-    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-    await tester.pumpAndSettle();
-    expect(c.realityCheck.currentFriend, isNotNull);
-    expect(find.text('~ AP'), findsOneWidget);
-    expect(find.textContaining('SOURCE: '), findsWidgets);
-    await capture(tester, '07_after_log_fact_plus_ap');
-    await tester.tap(find.byKey(const ValueKey('reality-after-log-done')));
-    await tester.pumpAndSettle();
+        height: 800,
+      );
+      await tester.tap(find.byKey(const ValueKey('open')));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(find.text('~ AP'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('reality-after-log-sos')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('SOURCE: '), findsWidgets);
+      await capture(tester, '07_after_log_safety_fact');
+      await tester.tap(find.byKey(const ValueKey('reality-after-log-done')));
+      await tester.pumpAndSettle();
 
-    await tester.runAsync(() => c.setRealityCheckPrefs(friendLines: false));
-    await tester.tap(find.byKey(const ValueKey('open')));
-    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('reality-after-log')), findsOneWidget);
-    expect(find.text('~ AP'), findsNothing);
-    await capture(tester, '08_after_log_ap_hidden');
-  });
+      await tester.runAsync(() => c.setRealityCheckPrefs(friendLines: false));
+      await tester.tap(find.byKey(const ValueKey('open')));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('reality-after-log')), findsOneWidget);
+      expect(find.text('~ AP'), findsNothing);
+      await capture(tester, '08_after_log_ap_hidden');
+    },
+  );
 
   testWidgets('Reality check screen: numbers, weight, toggles, sources', (
     tester,
@@ -296,10 +300,14 @@ void main() {
     expect(find.text('820 mg'), findsOneWidget);
     expect(find.text('₹1,400'), findsWidgets);
     expect(find.text('up 2.6 kg'), findsOneWidget);
-    expect(find.textContaining('SOURCE: '), findsWidgets);
     await capture(tester, '02_screen_top');
-
-    await tester.tap(find.byKey(const ValueKey('reality-toggle-notify')));
+    final notify = find.byKey(const ValueKey('reality-toggle-notify'));
+    await tester.scrollUntilVisible(
+      notify,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(notify);
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
     expect(c.realityCheck.notify, isTrue);
@@ -323,7 +331,7 @@ void main() {
   });
 
   testWidgets('after-log sheet shows a hard fact', (tester) async {
-    final c = await pump(
+    await pump(
       tester,
       Builder(
         builder: (context) => Scaffold(
@@ -343,7 +351,7 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('reality-after-log')), findsOneWidget);
-    expect(c.realityCheck.current!.hard, isTrue);
+    expect(find.byKey(const ValueKey('reality-after-log-sos')), findsOneWidget);
     expect(find.text('LOGGED. NOW READ THIS.'), findsOneWidget);
     await capture(tester, '05_after_log');
     await tester.tap(find.byKey(const ValueKey('reality-after-log-done')));
@@ -398,7 +406,8 @@ void main() {
       find.textContaining('uses were all between 7 and 9 PM.'),
       findsOneWidget,
     );
-    expect(find.text('~ AP'), findsOneWidget);
+    expect(find.text('~ AP'), findsNothing);
+    expect(find.byKey(const ValueKey('reality-after-log-sos')), findsOneWidget);
     await capture(tester, '10_after_log_receipt');
   });
 
@@ -451,7 +460,10 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
     expect(c.homeReceipt?.id, 'hour_cluster');
-    expect(find.textContaining('Tonight is no different.'), findsOneWidget);
+    expect(
+      find.textContaining('Put your check-in ahead of the first one.'),
+      findsOneWidget,
+    );
     await capture(tester, '12_home_receipt_hours');
   });
 

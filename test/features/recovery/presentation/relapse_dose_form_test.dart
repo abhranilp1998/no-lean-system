@@ -227,9 +227,7 @@ void main() {
     return opened;
   }
 
-  testWidgets('(B) contact first; 112 only behind a second tap', (
-    tester,
-  ) async {
+  testWidgets('mixing card opens only the trusted contact', (tester) async {
     final opened = await pumpNet(
       tester,
       contact: const TrustedContact(name: 'Riya', phone: '+919999999999'),
@@ -240,14 +238,10 @@ void main() {
     await tester.pump();
     expect(opened.single.scheme, 'sms');
     expect(opened.single.path, '+919999999999');
-    await tester.tap(find.byKey(const ValueKey('mixing-reveal-112')));
-    await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('call-112')));
-    await tester.pump();
-    expect(opened.last, Uri(scheme: 'tel', path: '112'));
+    expect(opened, hasLength(1));
   });
 
-  testWidgets('(B) contact-only hides 112; off hides the net', (tester) async {
+  testWidgets('contact shortcut respects its preference', (tester) async {
     await pumpNet(tester, prefs: {mixingSafetyNetKey: 'contactOnly'});
     expect(find.byKey(const ValueKey('mixing-ping-contact')), findsOneWidget);
     expect(find.byKey(const ValueKey('mixing-reveal-112')), findsNothing);
@@ -256,9 +250,10 @@ void main() {
     expect(find.byKey(const ValueKey('mixing-ping-contact')), findsNothing);
   });
 
-  test('(B) default is contact + 112; junk parses to default', () {
-    expect(parseMixingSafetyNet(null), MixingSafetyNet.contactAnd112);
-    expect(parseMixingSafetyNet('nope'), MixingSafetyNet.contactAnd112);
+  test('old contactAnd112 and unknown settings fall back to contact only', () {
+    expect(parseMixingSafetyNet(null), MixingSafetyNet.contactOnly);
+    expect(parseMixingSafetyNet('nope'), MixingSafetyNet.contactOnly);
+    expect(parseMixingSafetyNet('contactAnd112'), MixingSafetyNet.contactOnly);
     expect(parseMixingSafetyNet('off'), MixingSafetyNet.off);
   });
 

@@ -46,6 +46,7 @@ class RealityCheckState {
     this.homeCard = true,
     this.afterLog = true,
     this.notify = false,
+    this.ambush = false,
     this.currentId,
     this.shownAt,
     this.seen = const [],
@@ -71,6 +72,9 @@ class RealityCheckState {
   /// Optional daily fact notification inside the risk window. Off by
   /// default: notifications are opt-in.
   final bool notify;
+
+  /// Opt-in local reminder for the hours supported by the log.
+  final bool ambush;
 
   final String? currentId;
   final DateTime? shownAt;
@@ -131,6 +135,7 @@ class RealityCheckState {
     bool? homeCard,
     bool? afterLog,
     bool? notify,
+    bool? ambush,
     String? currentId,
     DateTime? shownAt,
     List<String>? seen,
@@ -149,6 +154,7 @@ class RealityCheckState {
     homeCard: homeCard ?? this.homeCard,
     afterLog: afterLog ?? this.afterLog,
     notify: notify ?? this.notify,
+    ambush: ambush ?? this.ambush,
     currentId: currentId ?? this.currentId,
     shownAt: shownAt ?? this.shownAt,
     seen: seen ?? this.seen,
@@ -323,6 +329,7 @@ class RealityCheckState {
     'homeCard': homeCard,
     'afterLog': afterLog,
     'notify': notify,
+    'ambush': ambush,
     'currentId': currentId,
     'shownAt': shownAt?.toIso8601String(),
     'seen': seen,
@@ -370,6 +377,7 @@ class RealityCheckState {
       homeCard: raw['homeCard'] != false,
       afterLog: raw['afterLog'] != false,
       notify: raw['notify'] == true,
+      ambush: raw['ambush'] == true,
       currentId: currentId is String ? currentId : null,
       shownAt: DateTime.tryParse(raw['shownAt']?.toString() ?? ''),
       seen: seen is List ? seen.whereType<String>().toList() : const [],

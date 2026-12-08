@@ -1,10 +1,11 @@
-import '../../settings/services/trusted_contact_service.dart';
+import '../../../core/layout/tab_layout.dart';
+import '../../emergency/presentation/emergency_screen.dart';
+import '../domain/recovery_receipts.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_card.dart';
-import '../../companion/presentation/companion_common.dart';
 import '../../recovery/application/recovery_provider.dart';
 import '../domain/friend_lines.dart';
 import '../domain/reality_facts.dart';
@@ -130,23 +131,16 @@ class ReceiptTile extends StatelessWidget {
   }
 }
 
-/// The saved SOS / trusted contact name, ignoring the service's placeholder.
-String? contactDisplayName(TrustedContact? contact) {
-  final name = contact?.name.trim() ?? '';
-  return name.isEmpty || name == 'Trusted contact' ? null : name;
-}
-
-/// A line in AP's own voice, signed "~ AP" or "~ (saved SOS contact name)".
-class FriendLineTile extends ConsumerWidget {
+/// AP’s words carry AP’s signature.
+class FriendLineTile extends StatelessWidget {
   const FriendLineTile({required this.line, this.large = false, super.key});
 
   final FriendLine line;
   final bool large;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final contact = ref.watch(trustedContactProvider).valueOrNull;
-    final sign = friendSignLine(contactDisplayName(contact));
+  Widget build(BuildContext context) {
+    final sign = friendSignLine(null);
     return Column(
       key: ValueKey('friend-line-${line.id}'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -187,27 +181,8 @@ class _RealityCheckCardState extends ConsumerState<RealityCheckCard> {
     });
   }
 
-  void _syncSignature(TrustedContact? contact) {
-    final name = friendSignature(contactDisplayName(contact));
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        ref.read(recoveryProvider).setFriendSignatureName(name.trim());
-      }
-    });
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _syncSignature(ref.read(trustedContactProvider).valueOrNull);
-  }
-
   @override
   Widget build(BuildContext context) {
-    ref.listen(
-      trustedContactProvider,
-      (_, next) => _syncSignature(next.valueOrNull),
-    );
     final recovery = ref.watch(recoveryProvider);
     if (!recovery.realityCheck.homeCard) return const SizedBox.shrink();
     final fact = recovery.realityCheck.current;
@@ -260,7 +235,7 @@ class _RealityCheckCardState extends ConsumerState<RealityCheckCard> {
   }
 }
 
-/// Right after a logged use: one hard fact. No comfort line.
+/// Facts and immediate support following a logged use.
 Future<void> showRealityAfterLogSheet(BuildContext context) async {
   final recovery = ProviderScope.containerOf(
     context,
@@ -276,7 +251,7 @@ Future<void> showRealityAfterLogSheet(BuildContext context) async {
     backgroundColor: Colors.black,
     isScrollControlled: true,
     builder: (sheet) => SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         key: const ValueKey('reality-after-log'),
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
         child: Column(
@@ -304,18 +279,20 @@ Future<void> showRealityAfterLogSheet(BuildContext context) async {
               const SizedBox(height: 10),
             ],
             RealityFactTile(fact: fact, stats: stats, large: true),
-            if (recovery.realityCheck.friendLines &&
-                recovery.realityCheck.currentFriend != null) ...[
-              const SizedBox(height: 16),
-              const Divider(color: panelRaised),
-              const SizedBox(height: 10),
-              FriendLineTile(line: recovery.realityCheck.currentFriend!),
-            ],
             const SizedBox(height: 16),
-            FilledButton(
+            FilledButton.icon(
+              key: const ValueKey('reality-after-log-sos'),
+              onPressed: () {
+                Navigator.pop(sheet);
+                _openSos(context);
+              },
+              icon: const Icon(Icons.shield_outlined),
+              label: const Text('OPEN SOS'),
+            ),
+            TextButton(
               key: const ValueKey('reality-after-log-done'),
               onPressed: () => Navigator.pop(sheet),
-              child: const Text('I READ IT'),
+              child: const Text('DONE'),
             ),
             TextButton(
               onPressed: () {
@@ -329,4 +306,108 @@ Future<void> showRealityAfterLogSheet(BuildContext context) async {
       ),
     ),
   );
+}
+
+void _openSos(BuildContext context) {
+  Navigator.of(context).push(
+    MaterialPageRoute(
+      builder: (_) => const EmergencyScreen(),
+      fullscreenDialog: true,
+    ),
+  );
+}
+
+class WeekOneReceiptCard extends ConsumerWidget {
+  const WeekOneReceiptCard({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final receipt = ref.watch(recoveryProvider).weekOneReceipt;
+    if (receipt == null) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: GlassCard(
+        key: const ValueKey('week-one-receipt'),
+        accent: red,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'THE WEEK-ONE PATTERN',
+              style: eyebrowStyle.copyWith(color: red),
+            ),
+            const SizedBox(height: 8),
+            Text(receipt),
+            TextButton(
+              onPressed: () => _openSos(context),
+              child: const Text('OPEN SOS'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+Future<bool> showCravingOverride(
+  BuildContext context, {
+  required int intensity,
+  required ReceiptCount? cravings,
+  required ReceiptCount? sos,
+}) async {
+  final open = await showModalBottomSheet<bool>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (sheet) => KeyboardSafeScroll(
+      child: Padding(
+        padding: const EdgeInsets.all(22),
+        child: Column(
+          key: const ValueKey('craving-override'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'CRAVING $intensity / 10',
+              style: eyebrowStyle.copyWith(color: red),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              cravings != null && cravings.total > 0
+                  ? '${cravings.count} of ${cravings.total} logged cravings at 8 or higher were followed by a logged use within 3 hours.'
+                  : 'You logged a strong craving. Open SOS while you can still change the next move.',
+            ),
+            if (sos != null && sos.total > 0) ...[
+              const SizedBox(height: 8),
+              Text(
+                'After opening SOS, ${sos.total - sos.count} of ${sos.total} sessions had no use logged in the next 3 hours.',
+              ),
+            ],
+            const SizedBox(height: 8),
+            const Text(
+              'Step away from the purchase. If you’re sober and steady, walk outside for ten minutes or sit with someone you trust.',
+            ),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: () => Navigator.pop(sheet, true),
+              icon: const Icon(Icons.shield_outlined),
+              label: const Padding(
+                padding: EdgeInsets.symmetric(vertical: 12),
+                child: Text('OPEN SOS'),
+              ),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(sheet, false),
+              child: const Text('CONTINUE'),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (open == true && context.mounted) {
+    _openSos(context);
+    return true;
+  }
+  return false;
 }

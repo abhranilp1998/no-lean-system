@@ -1,4 +1,7 @@
+import '../../plans/presentation/if_then_plans_screen.dart';
+import '../../recovery/domain/trigger_pattern.dart';
 import '../../../core/layout/tab_layout.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -9,6 +12,7 @@ import '../../../core/widgets/status_pill.dart';
 import '../../cravings/presentation/craving_dialog.dart';
 import '../../dashboard/presentation/dashboard_dialogs.dart';
 import '../../emergency/presentation/emergency_screen.dart';
+import '../../recap/presentation/weekly_recap_card.dart';
 import '../../recovery/application/recovery_provider.dart';
 import '../../recovery/domain/recovery_event.dart';
 import '../../settings/presentation/settings_dialogs.dart';
@@ -23,8 +27,10 @@ import 'widgets/craving_timeline_card.dart';
 import 'widgets/insight_breakdown_card.dart';
 import 'widgets/milestone_tracker.dart';
 import 'widgets/money_chart_card.dart';
+import 'widgets/money_saved_card.dart';
 import 'widgets/progress_heat_map.dart';
 import 'widgets/recovery_summary_cards.dart';
+import 'widgets/swap_watch_card.dart';
 import 'widgets/relapse_type_card.dart';
 
 class ProgressScreen extends ConsumerWidget {
@@ -94,6 +100,15 @@ class ProgressScreen extends ConsumerWidget {
         case PatternActionKind.pledge:
           showPledgeDialog(context, ref);
           return;
+        case PatternActionKind.writePlan:
+          IfThenPlansScreen.open(
+            context,
+            suggestedIf: computeTriggerPattern(
+              recovery.events,
+              now: recovery.currentTime,
+            )?.ifSuggestion,
+          );
+          return;
       }
     }
 
@@ -141,6 +156,12 @@ class ProgressScreen extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 14),
+        MoneySavedCard(
+          snapshot: recovery.moneySavedSnapshot,
+          onSetSpend: () => showSpendDialog(context, ref),
+          onSetGoal: () => showSavingsGoalDialog(context, ref),
+        ),
+        const SizedBox(height: 14),
         MoneyChartCard(
           points: cumulativeMoneySeries(
             events: recovery.events,
@@ -148,13 +169,23 @@ class ProgressScreen extends ConsumerWidget {
             now: DateTime.now(),
           ),
           dailySpend: recovery.dailySpend,
+          currency: recovery.currency,
           onSetSpend: () => showSpendDialog(context, ref),
           costByType: costByType,
         ),
         const SizedBox(height: 14),
         CravingTimelineCard(points: timeline),
         const SizedBox(height: 14),
+        const WeeklyRecapSection(),
+        const SizedBox(height: 14),
         WeeklySummaryCard(summary: weekly),
+        if (recovery.visibleSwapWatch != null) ...[
+          const SizedBox(height: 14),
+          SwapWatchCard(
+            insight: recovery.visibleSwapWatch!,
+            onDismiss: () => ref.read(recoveryProvider).dismissSwapWatch(),
+          ),
+        ],
         const SizedBox(height: 20),
         const _SectionLabel(
           glyph: '>>',
