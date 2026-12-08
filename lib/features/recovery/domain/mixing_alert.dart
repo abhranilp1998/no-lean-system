@@ -111,6 +111,7 @@ class MixingAlert {
     required this.eventIds,
     required this.latest,
     required this.today,
+    this.withinLastDay = true,
   });
 
   /// Names as logged, codeine first: ["codeine", "alprazolam"].
@@ -125,10 +126,18 @@ class MixingAlert {
   /// Whether they all happened today (device date).
   final bool today;
 
+  /// Whether all the entries themselves are within the last 24 hours.
+  final bool withinLastDay;
+
   /// 'You logged codeine + alprazolam today.'
-  String get quote =>
-      'You logged ${substances.join(' + ')} '
-      '${today ? 'today' : 'in the last 24 hours'}.';
+  String get quote {
+    final timing = switch ((today, withinLastDay)) {
+      (true, _) => 'today',
+      (_, true) => 'in the last 24 hours',
+      _ => 'within 24 hours of each other',
+    };
+    return 'You logged ${substances.join(' + ')} $timing.';
+  }
 }
 
 /// Finds a recent codeine + benzo/alcohol mix in the log, or null.
@@ -141,40 +150,38 @@ MixingAlert? detectMixingAlert({
   required DateTime now,
   Set<String>? involving,
 }) {
-  final slips = <(RecoveryEvent, SlipSubstances)>[
-    for (final e in events)
-      if (e.type == RecoveryEventType.relapse && !e.timestamp.isAfter(now))
-        (e, substancesOf(e)),
-  ]..sort((a, b) => a.$1.timestamp.compareTo(b.$1.timestamp));
+  final slips =
+      <(RecoveryEvent, SlipSubstances)>[
+        for (final e in events)
+          if (e.type == RecoveryEventType.relapse && !e.timestamp.isAfter(now))
+            (e, substancesOf(e)),
+      ].where((s) => s.$2.codeine || s.$2.other).toList()..sort(
+        (a, b) => a.$1.timestamp.compareTo(b.$1.timestamp),
+      );
 
-  // Walk from the newest slip backwards for the latest qualifying pair.
+  // End each candidate window at the newest included occurrence. A window
+  // centred on an older log would let two entries nearly 48 hours apart
+  // appear together and make a new entry re-trigger an older mix.
   for (var i = slips.length - 1; i >= 0; i--) {
-    final (anchor, anchorSub) = slips[i];
-    if (now.difference(anchor.timestamp) > mixingRecency) break;
-    final near = [
-      for (final s in slips)
-        if ((s.$1.timestamp.difference(anchor.timestamp)).abs() <= mixingWindow)
-          s,
-    ];
-    final hasCodeine = near.any((s) => s.$2.codeine);
-    final hasOther = near.any((s) => s.$2.other);
-    // A single entry can be both (lean + alcohol); two entries can too.
-    final mixed =
-        near.any((s) => s.$2.codeine && s.$2.other) || (hasCodeine && hasOther);
-    if (!mixed) continue;
+    final latest = slips[i].$1.timestamp;
+    if (now.difference(latest) > mixingRecency) break;
+    final near = slips
+        .take(i + 1)
+        .where((s) => latest.difference(s.$1.timestamp) <= mixingWindow)
+        .toList();
+    if (!near.any((s) => s.$2.codeine) || !near.any((s) => s.$2.other)) {
+      continue;
+    }
     final ids = {for (final s in near) s.$1.id};
     if (involving != null && ids.intersection(involving).isEmpty) continue;
     final names = <String>[
-      if (hasCodeine) 'codeine',
+      'codeine',
       ...{
         for (final s in near)
           if (s.$2.benzo != null) s.$2.benzo!,
       },
       if (near.any((s) => s.$2.alcohol)) 'alcohol',
     ];
-    final latest = near
-        .map((s) => s.$1.timestamp)
-        .reduce((a, b) => a.isAfter(b) ? a : b);
     final sameDay = near.every(
       (s) => _sameDay(s.$1.timestamp.toLocal(), now.toLocal()),
     );
@@ -183,6 +190,7 @@ MixingAlert? detectMixingAlert({
       eventIds: ids,
       latest: latest,
       today: sameDay,
+      withinLastDay: now.difference(near.first.$1.timestamp) <= mixingRecency,
     );
   }
   return null;
