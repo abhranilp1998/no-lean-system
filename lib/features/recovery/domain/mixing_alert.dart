@@ -23,7 +23,7 @@ final _benzoNames = RegExp(
 );
 
 final _alcoholNames = RegExp(
-  r'\b(alcohol|beer|whisk(?:e)?y|rum|vodka|wine|brandy|liquor|booze|daru|pegs?)\b',
+  r'\b(alcohol|beers?|whisk(?:e)?y|rum|vodka|wine|brandy|liquor|booze|daru|pegs?)\b',
   caseSensitive: false,
 );
 
@@ -43,6 +43,11 @@ String? _mention(RegExp pattern, String text) {
   }
   return null;
 }
+
+/// Substance names in affirmed descriptions of what was taken.
+String? mentionedBenzo(String text) => _mention(_benzoNames, text);
+
+bool mentionsAlcohol(String text) => _mention(_alcoholNames, text) != null;
 
 /// What one relapse event contains, for mixing purposes.
 class SlipSubstances {
@@ -83,14 +88,14 @@ SlipSubstances substancesOf(RecoveryEvent event) {
       } ||
       mentionsLeanBrand(text);
 
-  final benzoName = _mention(_benzoNames, text);
+  final benzoName = mentionedBenzo(text);
   final benzo = type == RelapseType.benzo || benzoName != null
       ? _benzoLabel(benzoName)
       : null;
   final alcohol =
       type == RelapseType.alcohol ||
       type == RelapseType.leanPlusAlcohol ||
-      _mention(_alcoholNames, text) != null;
+      mentionsAlcohol(text);
   return SlipSubstances(codeine: codeine, benzo: benzo, alcohol: alcohol);
 }
 

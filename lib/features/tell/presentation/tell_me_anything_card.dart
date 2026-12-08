@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/services/app_notice.dart';
@@ -15,7 +16,9 @@ import '../../emergency/presentation/emergency_screen.dart';
 import '../../emergency/presentation/hold_to_text_sos.dart';
 import '../../recovery/presentation/relapse_log_sheet.dart';
 import '../../recovery/application/recovery_provider.dart';
+import '../../recovery/domain/relapse_log_entry.dart';
 import '../../recovery/domain/use_check.dart';
+import '../../settings/services/trusted_contact_service.dart';
 import '../data/feedback_store.dart';
 import '../domain/tell_classifier.dart';
 import '../domain/tell_assessment.dart';
@@ -45,6 +48,7 @@ class _TellState extends ConsumerState<TellMeAnythingCard> {
     final said = _text.text.trim();
     if (said.isEmpty) return;
     final result = classifyTell(said);
+    FocusScope.of(context).unfocus();
     if (result.kind == TellKind.feedback) {
       await ref.read(feedbackStoreProvider).add(said);
     } else if (result.kind == TellKind.aboutToUse) {
@@ -85,6 +89,65 @@ class _TellState extends ConsumerState<TellMeAnythingCard> {
     child: _action('tell-open-sos', 'OPEN SOS', Icons.sos, _openSos),
   );
 
+  Future<void> _callForHelp() async {
+    var phone = '';
+    try {
+      final contact = await ref
+          .read(trustedContactServiceProvider)
+          .getContact();
+      phone = contact?.phone ?? '';
+    } catch (_) {
+      // The dialer is still useful when contact storage is unavailable.
+    }
+    try {
+      if (await launchUrl(
+        Uri(scheme: 'tel', path: phone),
+        mode: LaunchMode.externalApplication,
+      )) {
+        return;
+      }
+    } catch (_) {
+      // Fall back to the instructions already on screen.
+    }
+    if (mounted) {
+      AppNotice.show(
+        context,
+        'Open your phone app and call someone you trust.',
+        type: AppNoticeType.error,
+      );
+    }
+  }
+
+  Widget _callAction() => FilledButton.icon(
+    key: const ValueKey('tell-call-help'),
+    onPressed: _callForHelp,
+    icon: const Icon(Icons.phone),
+    label: const Text('CALL FOR HELP'),
+  );
+
+  Widget _logUse(TellResult result, {bool fromReport = true}) => _action(
+    'tell-log-relapse',
+    'REVIEW USE LOG',
+    Icons.history,
+    () => showRelapseLogSheet(
+      context,
+      source: 'tell',
+      initialOccurredAt: switch (result.hoursAgo) {
+        final int hours => relapseHoursAgo(hours),
+        null => null,
+      },
+      initialType: result.useType ?? RelapseType.other,
+      initialNote: fromReport ? _said : null,
+    ),
+  );
+
+  Widget _logCraving(TellResult result) => _action(
+    'tell-log-craving',
+    'RATE CRAVING',
+    Icons.waves,
+    () => showCravingDialog(context, ref, initialIntensity: result.intensity),
+  );
+
   Future<void> _saveMyNote() async {
     if (_noteSaved) return;
     final saved = await saveAction(
@@ -97,27 +160,13 @@ class _TellState extends ConsumerState<TellMeAnythingCard> {
   }
 
   List<Widget> _reply(TellResult r) => switch (r.kind) {
-    TellKind.urgent => [_sosAction()],
-    TellKind.relapse => [
-      _sosAction(),
-      _action('tell-log-relapse', 'CONFIRM A LOG', Icons.history, () {
-        final h = r.hoursAgo;
-        showRelapseLogSheet(
-          context,
-          source: 'tell',
-          initialOccurredAt: h == null ? null : relapseHoursAgo(h),
-        );
-      }),
+    TellKind.urgent => [_callAction()],
+    TellKind.mixedUse => [
+      _callAction(),
+      _logUse(r, fromReport: r.useType != null),
     ],
-    TellKind.aboutToUse => [
-      _sosAction(),
-      _action(
-        'tell-log-craving',
-        'LOG CRAVING',
-        Icons.waves,
-        () => showCravingDialog(context, ref),
-      ),
-    ],
+    TellKind.relapse => [_sosAction(), _logUse(r)],
+    TellKind.aboutToUse => [_sosAction(), _logCraving(r)],
     TellKind.feedback => [
       const Text(
         'Saved for AP (the developer). It stays on this phone until you export it.',
@@ -133,6 +182,11 @@ class _TellState extends ConsumerState<TellMeAnythingCard> {
       ),
     ],
     TellKind.condition || TellKind.other => [
+      if (r.kind == TellKind.other)
+        Wrap(
+          spacing: 8,
+          children: [_logCraving(r), _logUse(r, fromReport: false)],
+        ),
       _action(
         'tell-check-in',
         'CHECK IN',
@@ -194,14 +248,20 @@ class _TellState extends ConsumerState<TellMeAnythingCard> {
             if (contextual) ...[
               Text('YOUR NEXT MOVE', style: eyebrowStyle.copyWith(color: cyan)),
               const SizedBox(height: 6),
-              Text(
-                assessTell(
-                  result: r,
-                  hours: hours,
-                  worked: recovery.whatWorked,
-                  now: now,
+              Semantics(
+                liveRegion: true,
+                child: Text(
+                  assessTell(
+                    result: r,
+                    hours: hours,
+                    worked: recovery.whatWorked,
+                    now: now,
+                    highCravings: r.strongUrge
+                        ? recovery.highCravingReceipt
+                        : null,
+                  ),
+                  key: const ValueKey('tell-assessment'),
                 ),
-                key: const ValueKey('tell-assessment'),
               ),
               const SizedBox(height: 8),
             ],

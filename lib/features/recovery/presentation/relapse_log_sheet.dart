@@ -92,6 +92,7 @@ Future<void> showRelapseLogSheet(
   BuildContext context, {
   String source = 'app',
   DateTime? initialOccurredAt,
+  RelapseType? initialType,
   String? initialNote,
 }) async {
   final recovery = ProviderScope.containerOf(
@@ -120,6 +121,7 @@ Future<void> showRelapseLogSheet(
     builder: (_) => RelapseLogSheet(
       source: source,
       initialOccurredAt: initialOccurredAt,
+      initialType: initialType,
       initialNote: initialNote,
     ),
   );
@@ -173,6 +175,7 @@ class RelapseLogSheet extends ConsumerStatefulWidget {
   const RelapseLogSheet({
     this.source = 'app',
     this.initialOccurredAt,
+    this.initialType,
     this.editing,
     this.now,
     this.initialNote,
@@ -193,6 +196,7 @@ class RelapseLogSheet extends ConsumerStatefulWidget {
 
   /// Prefills the first entry's time (a backfill "about X h ago").
   final DateTime? initialOccurredAt;
+  final RelapseType? initialType;
 
   @override
   ConsumerState<RelapseLogSheet> createState() => _RelapseLogSheetState();
@@ -221,6 +225,7 @@ class _RelapseLogSheetState extends ConsumerState<RelapseLogSheet> {
     if (at != null && !at.isAfter(DateTime.now())) {
       _entries.first.occurredAt = at;
     }
+    _entries.first.type = widget.initialType ?? _entries.first.type;
     final note = widget.initialNote;
     if (note != null) _entries.first.noteController.text = note;
   }

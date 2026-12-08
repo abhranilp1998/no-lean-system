@@ -42,4 +42,47 @@ void main() {
       expect(reply, isNot(contains('4 of 5')));
     },
   );
+
+  test('a strong urge uses completed historical outcomes and targets SOS', () {
+    String reply(String message, ReceiptCount counts) => assessTell(
+      result: classifyTell(message),
+      hours: const DangerHours(19, 3, 2, 6),
+      worked: WhatWorkedStats([]),
+      now: DateTime(2026, 12, 9, 19, 30),
+      highCravings: counts,
+    );
+    final high = reply('Craving 9/10', (count: 6, total: 8));
+    expect(high, startsWith('Open SOS now'));
+    expect(high, contains('6 of 8 past cravings rated 8 or higher'));
+    expect(high, isNot(contains('purchase')));
+    expect(high, isNot(contains('2 of 6')));
+    expect(
+      reply('Craving 9/10', (count: 1, total: 2)),
+      isNot(contains('1 of 2')),
+    );
+    expect(
+      reply('Craving 4/10', (count: 6, total: 8)),
+      isNot(contains('6 of 8')),
+    );
+  });
+
+  test('mixed use goes straight to a contact without coaching receipts', () {
+    String reply(String input) => assessTell(
+      result: classifyTell(input),
+      hours: const DangerHours(19, 3, 4, 5),
+      worked: WhatWorkedStats([]),
+      now: DateTime(2026, 12, 9, 19, 30),
+      highCravings: (count: 6, total: 8),
+    );
+    final mixed = reply('Took codeine with Xanax and beer');
+    expect(mixed, startsWith('Call your SOS contact now'));
+    expect(mixed, contains('hospital now'));
+    expect(mixed, isNot(contains('4 of 5')));
+    expect(
+      reply('codeine + Xanax?'),
+      startsWith('Did you take these together?'),
+    );
+    expect(reply('Same as always'), startsWith('What happened just now?'));
+    expect(reply('Same as always'), contains('4 of 5'));
+  });
 }

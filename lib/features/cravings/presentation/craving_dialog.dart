@@ -17,10 +17,14 @@ import '../../recovery/application/recovery_provider.dart';
 import '../../recovery/domain/craving_entry.dart';
 import '../../recovery/domain/recovery_event.dart';
 
-Future<void> showCravingDialog(BuildContext context, WidgetRef ref) async {
+Future<void> showCravingDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  int? initialIntensity,
+}) async {
   final entry = await showDialog<CravingEntry>(
     context: context,
-    builder: (dialogContext) => const _CravingDialog(),
+    builder: (_) => _CravingDialog(initialIntensity: initialIntensity),
   );
   if (entry != null && context.mounted) {
     String? cravingId;
@@ -55,14 +59,16 @@ Future<void> showCravingDialog(BuildContext context, WidgetRef ref) async {
 }
 
 class _CravingDialog extends StatefulWidget {
-  const _CravingDialog();
+  const _CravingDialog({this.initialIntensity});
+
+  final int? initialIntensity;
 
   @override
   State<_CravingDialog> createState() => _CravingDialogState();
 }
 
 class _CravingDialogState extends State<_CravingDialog> {
-  var intensity = 6.0;
+  late var intensity = (widget.initialIntensity ?? 6).clamp(1, 10).toDouble();
   var trigger = 'After Work';
   int? stress;
   final note = TextEditingController();

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:no_lean/features/recovery/domain/relapse_log_entry.dart';
 import 'package:no_lean/features/tell/domain/tell_classifier.dart';
 
 void main() {
@@ -43,5 +44,51 @@ void main() {
       classifyTell("Didn't relapse. But I'm about to").kind,
       TellKind.aboutToUse,
     );
+  });
+
+  test('mixed use is recognised across affirmative clauses', () {
+    final mixed = classifyTell('Took Xanax and had 2 beers an hour ago.');
+    expect(mixed.kind, TellKind.mixedUse);
+    expect(mixed.useType, RelapseType.benzo);
+    expect(mixed.hoursAgo, 1);
+    expect(k('Drank lean then took clonazepam'), TellKind.mixedUse);
+    expect(
+      classifyTell('Had codeine with vodka. No Xanax.').useType,
+      RelapseType.leanPlusAlcohol,
+    );
+    expect(k('Had beer but skipped Xanax.'), TellKind.relapse);
+    expect(k('I took clonazepam. No alcohol tonight.'), TellKind.relapse);
+  });
+
+  test('shorthand and vague phrases do not confirm substance use', () {
+    final uncertain = classifyTell('lean + Xanax ... idk');
+    expect(uncertain.kind, TellKind.mixedUse);
+    expect(uncertain.useType, isNull);
+    expect(k('Same as always, I dunno'), TellKind.other);
+    expect(k('Had maple syrup with breakfast.'), TellKind.other);
+    expect(k('I used my phone while looking up codeine.'), TellKind.other);
+    expect(k('What if I take codeine with beer?'), TellKind.other);
+    expect(k('I used my phone'), TellKind.other);
+  });
+
+  test('urgent symptoms take priority even alongside a denied use', () {
+    expect(k("I didn't take anything and I can't breathe"), TellKind.urgent);
+    expect(k('Took codeine and can barely stay awake'), TellKind.urgent);
+    expect(k('No trouble breathing, just craving'), TellKind.aboutToUse);
+    expect(k("I don't want to die. I'm tired."), TellKind.condition);
+  });
+
+  test('a craving rating is distinct from a plan to purchase', () {
+    final strong = classifyTell('Craving 9/10, this is bad');
+    expect(strong.kind, TellKind.aboutToUse);
+    expect(strong.intensity, 9);
+    expect(strong.strongUrge, isTrue);
+    expect(strong.purchase, isFalse);
+    expect(classifyTell("Craving 9/10 didn't use yet").strongUrge, isTrue);
+    final low = classifyTell('Craving 4 out of 10, thinking of buying lean');
+    expect(low.intensity, 4);
+    expect(low.strongUrge, isFalse);
+    expect(low.purchase, isTrue);
+    expect(k('Bought codeine, have not used it'), TellKind.aboutToUse);
   });
 }
