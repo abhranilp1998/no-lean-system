@@ -80,10 +80,7 @@ void main() {
       container.read(recoveryProvider).notificationPrefs.hideSensitive,
       isTrue,
     );
-    expect(
-      find.textContaining('Every alert says "Reminder"'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('Every alert says "Reminder"'), findsOneWidget);
   });
 
   testWidgets('quiet hours dialog saves an enabled window', (tester) async {
