@@ -103,7 +103,7 @@ class FriendLineTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final contact = ref.watch(trustedContactProvider).valueOrNull;
-    final name = contactDisplayName(contact);
+    final name = friendSignature(contactDisplayName(contact));
     return Column(
       key: ValueKey('friend-line-${line.id}'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -153,10 +153,10 @@ class _RealityCheckCardState extends ConsumerState<RealityCheckCard> {
   }
 
   void _syncSignature(TrustedContact? contact) {
-    final name = contactDisplayName(contact);
+    final name = friendSignature(contactDisplayName(contact));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        ref.read(recoveryProvider).setFriendSignatureName(name?.trim());
+        ref.read(recoveryProvider).setFriendSignatureName(name.trim());
       }
     });
   }

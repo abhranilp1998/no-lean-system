@@ -172,13 +172,61 @@ void main() {
     expect(find.textContaining('820 mg of codeine'), findsOneWidget);
     expect(find.text('YOUR DATA'), findsOneWidget);
     await capture(tester, '01_home_card');
-    final seen = <String>{c.realityCheck.currentId!};
-    for (var i = 0; i < 5; i++) {
-      await tester.tap(find.byKey(const ValueKey('reality-next')));
-      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
-      await tester.pumpAndSettle();
-      expect(seen.add(c.realityCheck.currentId!), isTrue);
-    }
+    // The fixture starts at home turn 0, so NEXT gives turns 1, 2 (facts)
+    // and 3 (an AP line).
+    await tester.tap(find.byKey(const ValueKey('reality-next')));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    expect(c.realityCheck.homeShowsFriend, isFalse);
+    final first = c.realityCheck.currentId;
+    await tester.tap(find.byKey(const ValueKey('reality-next')));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    expect(c.realityCheck.currentId, isNot(first));
+    await tester.tap(find.byKey(const ValueKey('reality-next')));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    expect(c.realityCheck.homeShowsFriend, isTrue);
+    expect(find.text('FROM AP'), findsOneWidget);
+    await capture(tester, '06_home_ap_line');
+  });
+
+  testWidgets('after-log sheet: hard fact plus an AP line; hidden by toggle', (
+    tester,
+  ) async {
+    final c = await pump(
+      tester,
+      Builder(
+        builder: (context) => Scaffold(
+          backgroundColor: Colors.black,
+          body: Center(
+            child: TextButton(
+              key: const ValueKey('open'),
+              onPressed: () => showRealityAfterLogSheet(context),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+      height: 800,
+    );
+    await tester.tap(find.byKey(const ValueKey('open')));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    expect(c.realityCheck.currentFriend, isNotNull);
+    expect(find.text('FROM AP'), findsOneWidget);
+    expect(find.textContaining('SOURCE: '), findsWidgets);
+    await capture(tester, '07_after_log_fact_plus_ap');
+    await tester.tap(find.byKey(const ValueKey('reality-after-log-done')));
+    await tester.pumpAndSettle();
+
+    await tester.runAsync(() => c.setRealityCheckPrefs(friendLines: false));
+    await tester.tap(find.byKey(const ValueKey('open')));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reality-after-log')), findsOneWidget);
+    expect(find.text('FROM AP'), findsNothing);
+    await capture(tester, '08_after_log_ap_hidden');
   });
 
   testWidgets('Reality check screen: numbers, weight, toggles, sources', (
