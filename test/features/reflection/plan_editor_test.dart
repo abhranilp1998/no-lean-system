@@ -213,7 +213,7 @@ void main() {
           ),
         );
         final saved = jsonDecode(store.value!) as Map<String, dynamic>;
-        expect(saved['stateVersion'], 19);
+        expect(saved['stateVersion'], 20);
         expect(jsonEncode(saved['reflection']), contains('"start":1230'));
       },
     );

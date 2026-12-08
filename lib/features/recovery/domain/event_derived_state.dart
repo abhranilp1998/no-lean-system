@@ -5,14 +5,14 @@ import 'risk_window.dart';
 
 /// Whether this event resets the lean/codeine clean timer and milestones.
 ///
-/// Benzo-only relapses stay in the log for safety checks but do not move
+/// Non-lean entries stay in the log for safety checks but do not move
 /// [computeLastDose] or mark a day unclean. Mixed saves that also contain
 /// lean/codeine still reset, because those land as separate lean events.
 bool resetsLeanCleanTimer(RecoveryEvent event) {
   if (event.type == RecoveryEventType.recoveryStart) return true;
   if (event.type != RecoveryEventType.relapse) return false;
   final type = RelapseTypeLabel.fromName(event.metadata['relapseType']);
-  return type != RelapseType.benzo;
+  return type?.isLean ?? true;
 }
 
 /// Finds the most recent counter-reset timestamp. A recovery-start event is a
@@ -176,8 +176,9 @@ List<int> computeHighRiskHours(List<RecoveryEvent> events) {
 
   for (final event in events) {
     if (event.type == RecoveryEventType.craving ||
-        event.type == RecoveryEventType.relapse) {
-      final hour = event.timestamp.hour;
+        (event.type == RecoveryEventType.relapse &&
+            resetsLeanCleanTimer(event))) {
+      final hour = event.timestamp.toLocal().hour;
       hourCounts[hour] = (hourCounts[hour] ?? 0) + 1;
     }
   }

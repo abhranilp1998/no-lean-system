@@ -103,6 +103,7 @@ List<RiskAlert> buildRiskAlertPlan({
   /// One line from the user's own if-then plan ("Your plan: If ..."), put
   /// in the warning and the opening alert. Null when they have none.
   String? planLine,
+  bool includePersonalText = true,
 }) {
   final label = window.label;
   final share = facts.windowSharePercent;
@@ -111,23 +112,23 @@ List<RiskAlert> buildRiskAlertPlan({
       : facts.totalCravings >= 3
       ? '$share% of your ${facts.totalCravings} logged cravings hit inside $label.'
       : '${facts.cravingsInWindow} of your ${facts.totalCravings} logged cravings hit inside $label.';
-  final triggerLine = facts.topTrigger == null
+  final triggerLine = !includePersonalText || facts.topTrigger == null
       ? null
       : 'Top trigger in this window: ${facts.topTrigger!.toUpperCase()} '
             '(${facts.topTriggerCount} ${facts.topTriggerCount == 1 ? 'log' : 'logs'}).';
   final peakLine = facts.peakHour == null
       ? null
       : 'Peak hour in your logs: ${facts.peakHour.toString().padLeft(2, '0')}:00.';
-  final placeLine = facts.slipPlace == null
+  final placeLine = !includePersonalText || facts.slipPlace == null
       ? null
       : 'Your reviewed slips keep happening at ${facts.slipPlace} '
             '(${facts.slipPlaceCount}x)'
             '${facts.slipWith == null ? '' : ', often ${slipWithOptions[facts.slipWith]!.toLowerCase()}'}.';
   final cleanLine =
-      'Clean since ${DateFormat('d MMM').format(facts.cleanSince)}.';
+      'Clean since ${DateFormat('d MMM').format(facts.cleanSince.toLocal())}.';
   const noDataLine =
       'No craving data for this window yet. Log the next urge so these alerts get specific.';
-  final messages = userMessages
+  final messages = (includePersonalText ? userMessages : const <String>[])
       .map((message) => message.trim())
       .where((message) => message.isNotEmpty)
       .toList();
@@ -147,7 +148,7 @@ List<RiskAlert> buildRiskAlertPlan({
           triggerLine,
           placeLine,
           cleanLine,
-          planLine,
+          if (includePersonalText) planLine,
           'Set the plan before it starts: SOS, move, or call.',
         ]),
       ),
@@ -172,7 +173,7 @@ List<RiskAlert> buildRiskAlertPlan({
             ? join([
                 cleanLine,
                 triggerLine ?? shareLine ?? noDataLine,
-                planLine,
+                if (includePersonalText) planLine,
                 message,
               ])
             : join([

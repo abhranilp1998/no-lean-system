@@ -21,6 +21,7 @@ import '../../recovery/presentation/relapse_cooldown_screen.dart';
 
 import '../../settings/presentation/trusted_contact_dialog.dart';
 import '../../settings/services/trusted_contact_service.dart';
+import '../../tell/presentation/tell_me_anything_card.dart';
 import '../domain/rough_day.dart';
 import 'widgets/dashboard_notice_center.dart';
 
@@ -107,6 +108,8 @@ class RoughDayHome extends ConsumerWidget {
           color: toxic,
           onTap: () => unawaitedCall(context, ref),
         ),
+        const SizedBox(height: 14),
+        const TellEntryButton(),
         const SizedBox(height: 14),
         GlowButton(
           key: const ValueKey('rough-day-ride'),

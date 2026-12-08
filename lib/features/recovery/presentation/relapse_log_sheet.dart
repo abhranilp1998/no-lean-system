@@ -25,6 +25,7 @@ import 'dose_safety_cards.dart';
 import 'lower_tolerance_card.dart';
 import 'peak_hour_gate_dialog.dart';
 import 'relapse_auth_dialog.dart';
+import '../../reality_check/presentation/reality_check_widgets.dart';
 import '../../cravings/presentation/craving_dialog.dart';
 
 /// Rounds "about [hours] h ago" to the minute; never in the future.
@@ -82,12 +83,16 @@ Future<void> quickLogUsed(
     actionLabel: 'ADD DETAILS',
     onAction: () => showRelapseLogSheet(context, source: source),
   );
+  if (recovery.events.length > beforeCount && context.mounted) {
+    await showRealityAfterLogSheet(context);
+  }
 }
 
 Future<void> showRelapseLogSheet(
   BuildContext context, {
   String source = 'app',
   DateTime? initialOccurredAt,
+  RelapseType? initialType,
   String? initialNote,
 }) async {
   final recovery = ProviderScope.containerOf(
@@ -116,6 +121,7 @@ Future<void> showRelapseLogSheet(
     builder: (_) => RelapseLogSheet(
       source: source,
       initialOccurredAt: initialOccurredAt,
+      initialType: initialType,
       initialNote: initialNote,
     ),
   );
@@ -129,9 +135,6 @@ Future<void> showRelapseLogSheet(
       ),
     );
   }
-  // (B): any mixed save, from any entry point (dashboard, Tell, check-ins),
-  // gets the safety net right away.
-  if (result.mixed && context.mounted) await showMixingSafetyNetSheet(context);
   // Full-screen tolerance card before the toast, so the toast is not
   // sitting under it and the user sees their own numbers first.
   if (result.tolerance != null && context.mounted) {
@@ -145,6 +148,9 @@ Future<void> showRelapseLogSheet(
         : slipsRecordedMessage(result.count),
     type: AppNoticeType.success,
   );
+  if (result.usedLean && !result.mixed && !result.openSos && context.mounted) {
+    await showRealityAfterLogSheet(context);
+  }
 }
 
 /// Opens one saved relapse for correction: its facts and its date/time.
@@ -169,6 +175,7 @@ class RelapseLogSheet extends ConsumerStatefulWidget {
   const RelapseLogSheet({
     this.source = 'app',
     this.initialOccurredAt,
+    this.initialType,
     this.editing,
     this.now,
     this.initialNote,
@@ -189,6 +196,7 @@ class RelapseLogSheet extends ConsumerStatefulWidget {
 
   /// Prefills the first entry's time (a backfill "about X h ago").
   final DateTime? initialOccurredAt;
+  final RelapseType? initialType;
 
   @override
   ConsumerState<RelapseLogSheet> createState() => _RelapseLogSheetState();
@@ -217,6 +225,7 @@ class _RelapseLogSheetState extends ConsumerState<RelapseLogSheet> {
     if (at != null && !at.isAfter(DateTime.now())) {
       _entries.first.occurredAt = at;
     }
+    _entries.first.type = widget.initialType ?? _entries.first.type;
     final note = widget.initialNote;
     if (note != null) _entries.first.noteController.text = note;
   }
@@ -697,7 +706,8 @@ class _RelapseLogSheetState extends ConsumerState<RelapseLogSheet> {
           _RelapseSheetResult(
             count: entries.length,
             openSos: _openSosAfterSave,
-            mixed: isMixedSave(entries.map((e) => e.type)),
+            mixed: isMixedSave(entries.map((e) => e.effectiveType)),
+            usedLean: entries.any((e) => e.effectiveType.isLean),
             multiDay: days != null,
             dayCount: days == null ? 0 : slotDays(days).length,
             tolerance: tolerance,
@@ -814,7 +824,7 @@ class _RelapseLogSheetState extends ConsumerState<RelapseLogSheet> {
                               ? 'Correct this one entry. Other days saved alongside it stay as they are.'
                               : days != null
                               ? 'Describe these days once. Every dose is saved as its own entry, so you can fix any single one later from History.'
-                              : 'Record what happened without hiding it. This resets clean time; it does not erase the work already done.',
+                              : 'Record what happened and when. Only a lean entry resets the lean timer.',
                           style: const TextStyle(height: 1.45),
                         ),
                         const SizedBox(height: 6),
@@ -1440,6 +1450,7 @@ class _RelapseSheetResult {
     required this.count,
     required this.openSos,
     this.mixed = false,
+    this.usedLean = false,
     this.multiDay = false,
     this.dayCount = 0,
     this.tolerance,
@@ -1449,6 +1460,7 @@ class _RelapseSheetResult {
   final int count;
   final bool openSos;
   final bool mixed;
+  final bool usedLean;
   final bool multiDay;
   final ToleranceWarning? tolerance;
 }

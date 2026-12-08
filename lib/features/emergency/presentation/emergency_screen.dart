@@ -180,6 +180,7 @@ class _EmergencyScreenState extends ConsumerState<EmergencyScreen> {
       onDone: _finishReasons,
     ),
     SosStage.pledge => _PledgeStage(
+      receipt: recovery.pledgeReceipt,
       selectedDebrief: _selectedDebrief,
       onDebrief: (value) => setState(() => _selectedDebrief = value),
       onPledge: () async {
@@ -612,11 +613,13 @@ class _ReasonsStage extends StatelessWidget {
 class _PledgeStage extends StatelessWidget {
   const _PledgeStage({
     required this.selectedDebrief,
+    this.receipt,
     required this.onDebrief,
     required this.onPledge,
   });
 
   final String? selectedDebrief;
+  final String? receipt;
   final ValueChanged<String> onDebrief;
   final Future<void> Function() onPledge;
 
@@ -668,6 +671,10 @@ class _PledgeStage extends StatelessWidget {
             textAlign: TextAlign.center,
             style: TextStyle(color: muted, fontSize: 11.5, height: 1.4),
           ),
+        ],
+        if (receipt != null) ...[
+          const SizedBox(height: 12),
+          Text(receipt!, textAlign: TextAlign.center),
         ],
         const SizedBox(height: 22),
         GlowButton(

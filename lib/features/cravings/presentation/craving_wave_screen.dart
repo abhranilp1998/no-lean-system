@@ -10,6 +10,7 @@ import '../../notes/domain/note_invite.dart';
 import '../../notes/presentation/future_note_card.dart';
 import '../../notes/presentation/note_invite_panel.dart';
 import '../../recovery/application/recovery_provider.dart';
+import '../../reality_check/presentation/reality_check_widgets.dart';
 import '../../recovery/domain/craving_entry.dart';
 import '../domain/craving_wave.dart';
 
@@ -75,10 +76,20 @@ class _CravingWaveScreenState extends ConsumerState<CravingWaveScreen>
             createdAt: now,
           ),
         );
+    if (!mounted) return;
     setState(() {
       _cravingId = id;
       _startedAt = now;
     });
+    if (_level >= 8) {
+      final recovery = ref.read(recoveryProvider);
+      await showCravingOverride(
+        context,
+        intensity: _level,
+        cravings: recovery.highCravingReceipt,
+        sos: recovery.sosReceipt,
+      );
+    }
   });
 
   Future<void> _check(int intensity) => _run(() async {

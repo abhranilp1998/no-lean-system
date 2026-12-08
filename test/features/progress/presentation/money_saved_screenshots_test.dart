@@ -13,13 +13,13 @@ import 'package:no_lean/features/recovery/domain/recovery_event.dart';
 import 'package:no_lean/features/settings/presentation/money_saved_dialogs.dart';
 
 /// Renders money-saved UI with the Flutter test renderer (no emulator).
-/// Writes to /workspace/money-saved-screens, or NO_LEAN_CAPTURE_DIR if set.
+/// Saves to NO_LEAN_CAPTURE_DIR when requested, otherwise a temp directory.
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   final dir =
       Platform.environment['NO_LEAN_CAPTURE_DIR'] ??
-      '/workspace/money-saved-screens';
+      Directory.systemTemp.createTempSync('no-lean-money-screens-').path;
   final key = GlobalKey();
 
   setUpAll(() async {

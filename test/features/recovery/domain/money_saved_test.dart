@@ -117,14 +117,14 @@ void main() {
   });
 
   test(
-    'alcohol after the timer start is ignored because it would reset it',
+    'alcohol after the timer start counts as other spend without resetting the lean timer',
     () {
       final alcohol = relapse(
         at: start.add(const Duration(days: 1)),
         type: 'alcohol',
         cost: 200,
       );
-      expect(resetsLeanCleanTimer(alcohol), isTrue);
+      expect(resetsLeanCleanTimer(alcohol), isFalse);
       final snap = computeMoneySaved(
         dailySpend: 100,
         bottleMl: 100,
@@ -133,8 +133,8 @@ void main() {
         lastDose: start,
         subtractOtherCosts: true,
       );
-      expect(snap.otherCosts, 0);
-      expect(snap.moneySaved, 1800);
+      expect(snap.otherCosts, 200);
+      expect(snap.moneySaved, 1600);
     },
   );
 

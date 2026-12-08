@@ -31,8 +31,8 @@ void main() {
   ];
 
   test('schema versions come after beta.1', () {
-    expect(RecoveryController.stateVersion, 19);
-    expect(BackupService.currentBackupVersion, 14);
+    expect(RecoveryController.stateVersion, 20);
+    expect(BackupService.currentBackupVersion, 15);
   });
 
   for (var v = 2; v <= 18; v++) {
@@ -61,7 +61,7 @@ void main() {
         settings: (s) => s.copyWith(tone: ReflectionTone.firm),
       );
       final saved = jsonDecode(store.value!) as Map<String, dynamic>;
-      expect(saved['stateVersion'], 19);
+      expect(saved['stateVersion'], 20);
       expect((saved['events'] as List).length, c.events.length);
     });
   }
@@ -115,7 +115,7 @@ void main() {
   test('a newer backup than this build is refused, not half-read', () {
     expect(
       () => BackupService().validateBackupJson(
-        jsonEncode({'version': 15, 'events': <Object>[], 'preferences': {}}),
+        jsonEncode({'version': 16, 'events': <Object>[], 'preferences': {}}),
       ),
       throwsFormatException,
     );

@@ -122,11 +122,11 @@ void main() {
     test('due by the end of tonight\'s window + 2h', () {
       expect(
         promiseDueBy(DateTime(2026, 12, 8, 16), window),
-        DateTime(2026, 12, 8, 23),
+        DateTime(2026, 12, 9),
       );
       expect(
         promiseDueBy(DateTime(2026, 12, 8, 23, 30), window),
-        DateTime(2026, 12, 9, 23),
+        DateTime(2026, 12, 10),
       );
     });
 

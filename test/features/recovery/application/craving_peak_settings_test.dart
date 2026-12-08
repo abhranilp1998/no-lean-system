@@ -60,13 +60,13 @@ void main() {
     () async {
       final (fresh, _) = await loaded();
       expect(fresh.cravingPeakHeadsUp, isTrue);
-      expect(RecoveryController.stateVersion, 19);
-      expect(BackupService.currentBackupVersion, 14);
+      expect(RecoveryController.stateVersion, 20);
+      expect(BackupService.currentBackupVersion, 15);
 
       final (legacy, store) = await loaded(stored: state());
       expect(legacy.cravingPeakHeadsUp, isTrue);
       final saved = jsonDecode(store.value!) as Map;
-      expect(saved['stateVersion'], 19);
+      expect(saved['stateVersion'], 20);
       expect(saved['cravingPeakHeadsUp'], isTrue);
     },
   );

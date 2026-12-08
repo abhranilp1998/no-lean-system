@@ -209,6 +209,78 @@ void main() {
       );
     });
 
+    test('a new benzo cannot bridge an older codeine and benzo pair', () {
+      final events = [
+        slip(
+          'older-lean',
+          now.subtract(const Duration(hours: 43)),
+          type: 'fullLean',
+        ),
+        slip(
+          'older-benzo',
+          now.subtract(const Duration(hours: 23)),
+          type: 'benzo',
+        ),
+        slip(
+          'new-benzo',
+          now.subtract(const Duration(hours: 1)),
+          type: 'benzo',
+          note: 'xanax',
+        ),
+      ];
+
+      expect(
+        detectMixingAlert(events: events, now: now, involving: {'new-benzo'}),
+        isNull,
+      );
+
+      final existing = detectMixingAlert(events: events, now: now)!;
+      expect(existing.eventIds, {'older-lean', 'older-benzo'});
+      expect(
+        existing.quote,
+        'You logged codeine + a benzo within 24 hours of each other.',
+      );
+    });
+
+    test(
+      'a newly logged event with no matching substance cannot join a mix',
+      () {
+        final events = [
+          slip(
+            'lean',
+            now.subtract(const Duration(hours: 3)),
+            type: 'fullLean',
+          ),
+          slip('benzo', now.subtract(const Duration(hours: 2)), type: 'benzo'),
+          slip('other', now, type: 'other', note: 'unrelated entry'),
+        ];
+        expect(
+          detectMixingAlert(events: events, now: now, involving: {'other'}),
+          isNull,
+        );
+      },
+    );
+
+    test('the 24-hour boundary is inclusive and future logs are ignored', () {
+      final benzo = slip('benzo', now, type: 'benzo');
+      MixingAlert? at(Duration apart) => detectMixingAlert(
+        events: [
+          slip('lean', now.subtract(apart), type: 'fullLean'),
+          benzo,
+          slip(
+            'future-lean',
+            now.add(const Duration(minutes: 1)),
+            type: 'fullLean',
+          ),
+        ],
+        now: now,
+        involving: {'benzo'},
+      );
+
+      expect(at(const Duration(hours: 24))?.eventIds, {'lean', 'benzo'});
+      expect(at(const Duration(hours: 24, milliseconds: 1)), isNull);
+    });
+
     test('empty and non-relapse logs are quiet', () {
       expect(detectMixingAlert(events: const [], now: now), isNull);
       expect(

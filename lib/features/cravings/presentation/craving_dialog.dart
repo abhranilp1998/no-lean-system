@@ -2,11 +2,13 @@ import 'dart:async';
 
 import '../../../core/layout/tab_layout.dart';
 import 'trigger_tags_sheet.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/services/app_notice.dart';
 import '../../notes/domain/note_invite.dart';
+import '../../reality_check/presentation/reality_check_widgets.dart';
 import '../../notes/presentation/note_invite_panel.dart';
 import '../../../core/services/save_action.dart';
 import '../../../core/theme/app_theme.dart';
@@ -15,10 +17,14 @@ import '../../recovery/application/recovery_provider.dart';
 import '../../recovery/domain/craving_entry.dart';
 import '../../recovery/domain/recovery_event.dart';
 
-Future<void> showCravingDialog(BuildContext context, WidgetRef ref) async {
+Future<void> showCravingDialog(
+  BuildContext context,
+  WidgetRef ref, {
+  int? initialIntensity,
+}) async {
   final entry = await showDialog<CravingEntry>(
     context: context,
-    builder: (dialogContext) => const _CravingDialog(),
+    builder: (_) => _CravingDialog(initialIntensity: initialIntensity),
   );
   if (entry != null && context.mounted) {
     String? cravingId;
@@ -34,6 +40,17 @@ Future<void> showCravingDialog(BuildContext context, WidgetRef ref) async {
         type: AppNoticeType.success,
       );
     }
+    if (entry.intensity >= 8 && context.mounted) {
+      final recovery = ref.read(recoveryProvider);
+      if (await showCravingOverride(
+        context,
+        intensity: entry.intensity,
+        cravings: recovery.highCravingReceipt,
+        sos: recovery.sosReceipt,
+      )) {
+        return;
+      }
+    }
     // Optional quick tags (where / who / mood / cash): three taps at most.
     if (cravingId != null && context.mounted) {
       await showTriggerTagsSheet(context, cravingId!);
@@ -42,14 +59,16 @@ Future<void> showCravingDialog(BuildContext context, WidgetRef ref) async {
 }
 
 class _CravingDialog extends StatefulWidget {
-  const _CravingDialog();
+  const _CravingDialog({this.initialIntensity});
+
+  final int? initialIntensity;
 
   @override
   State<_CravingDialog> createState() => _CravingDialogState();
 }
 
 class _CravingDialogState extends State<_CravingDialog> {
-  var intensity = 6.0;
+  late var intensity = (widget.initialIntensity ?? 6).clamp(1, 10).toDouble();
   var trigger = 'After Work';
   int? stress;
   final note = TextEditingController();
@@ -191,8 +210,9 @@ class StressPicker extends StatelessWidget {
 Future<void> showCravingRecheckDialog(
   BuildContext context,
   WidgetRef ref,
-  RecoveryEvent craving,
-) async {
+  RecoveryEvent craving, {
+  bool offerSupport = false,
+}) async {
   final original = craving.metadata['intensity'] as int;
   final value = await showDialog<int>(
     context: context,
@@ -215,7 +235,15 @@ Future<void> showCravingRecheckDialog(
     'same' => 'RECHECK // STILL $value. STAY MOVING.',
     _ => 'RECHECK // $original -> $value. OPEN SOS NOW.',
   }, type: outcome == 'stronger' ? AppNoticeType.error : AppNoticeType.success);
-  if (outcome == 'gone') {
+  if (offerSupport && value >= 8) {
+    final recovery = ref.read(recoveryProvider);
+    await showCravingOverride(
+      context,
+      intensity: value,
+      cravings: recovery.highCravingReceipt,
+      sos: recovery.sosReceipt,
+    );
+  } else if (outcome == 'gone') {
     // It passed: a good moment to leave a note for the next one.
     unawaited(
       maybeShowNoteInviteSheet(context, ref, NoteInviteOccasion.urgePassed),

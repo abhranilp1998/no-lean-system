@@ -29,7 +29,7 @@ object WidgetPack {
         context.getSharedPreferences(NoLeanWidgetProvider.PREFERENCES_NAME, Context.MODE_PRIVATE)
 
     fun riskStart(context: Context) = prefs(context).getInt(NightTimelineWidgetProvider.KEY_RISK_START, 17 * 60)
-    fun riskEnd(context: Context) = prefs(context).getInt(NightTimelineWidgetProvider.KEY_RISK_END, 21 * 60)
+    fun riskEnd(context: Context) = prefs(context).getInt(NightTimelineWidgetProvider.KEY_RISK_END, 22 * 60)
 
     /**
      * Pure: is [nowMillis] inside the configured risk window? Same window

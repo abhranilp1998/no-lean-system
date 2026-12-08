@@ -1,5 +1,6 @@
 import '../domain/if_then_plan.dart';
 import '../domain/trigger_tags.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -52,7 +53,9 @@ import '../../widgets/services/fullscreen_widget_sync.dart';
 import '../../zones/domain/danger_zone.dart';
 import '../../zones/domain/zone_entry.dart';
 import '../../zones/domain/zone_use_check.dart';
+
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../../zones/services/geofence_gateway.dart';
 import '../../dates/domain/bundled_dates.dart';
 import '../../dates/domain/high_risk_dates.dart'
@@ -61,6 +64,13 @@ import '../../dates/domain/high_risk_dates.dart'
     as high_risk_dates
     show upcomingHighRiskDates;
 import '../../zones/services/zone_entry_inbox.dart';
+import '../../reality_check/domain/actionable_notices.dart';
+import '../../reality_check/domain/reality_check_state.dart';
+import '../../reality_check/domain/reality_facts.dart';
+import '../../reality_check/domain/reality_notifications.dart';
+import '../../reality_check/domain/reality_stats.dart';
+import '../../reality_check/domain/receipts.dart';
+import '../../reality_check/domain/recovery_receipts.dart';
 import '../../reflection/application/reflection_keeper.dart';
 import '../../reflection/domain/life_insights.dart' as life_insights;
 import '../../reflection/domain/life_models.dart';
@@ -71,11 +81,11 @@ import '../../reflection/services/reflection_vault.dart';
 /// Biometric/PIN prompt text for saving relapse entries. Benzo-only saves
 /// never move the lean/codeine clean timer, so the prompt must not say so.
 String relapseAuthReason(List<RelapseLogEntry>? entries) {
-  final benzoOnly =
+  final safetyOnly =
       entries != null &&
       entries.isNotEmpty &&
-      entries.every((entry) => entry.effectiveType == RelapseType.benzo);
-  return benzoOnly
+      entries.every((entry) => !entry.effectiveType.isLean);
+  return safetyOnly
       ? 'Authenticate to save this to your safety log. Your lean clean time is not reset.'
       : 'Authenticate to save these relapse events and update clean time.';
 }
@@ -147,7 +157,10 @@ class RecoveryController extends ChangeNotifier {
     Future<void> Function(String value)? writeZoneLedger,
     FutureNoteService? futureNotes,
     ReflectionVault? reflectionVault,
-  }) : reflection = ReflectionKeeper(
+    Future<void> Function(List<RealityNotice> notices)? scheduleRealityNotices,
+  }) : _observeRealityNotices = scheduleRealityNotices,
+       _legacyCravingSchedulerInjected = scheduleCravingCheck != null,
+       reflection = ReflectionKeeper(
          // The app passes the secure-storage vault (recovery_provider); a
          // bare controller (tests, tools) keeps its key in memory only.
          vault:
@@ -217,10 +230,22 @@ class RecoveryController extends ChangeNotifier {
   /// v16 adds `companion` (substances, triggers, reach-out texts, message
   /// history, slip notes). v13–v15 snapshots load with defaults.
   /// v17: (C) data fixes (see data_fixes_v12.dart), applied once on read.
+  /// v18 adds `realityCheck` (reality-check prefs, fact rotation and the
+  /// optional weight log). v2–v17 states load with defaults and lose nothing.
+
+  final Future<void> Function(List<RealityNotice> notices)?
+  _observeRealityNotices;
+  final bool _legacyCravingSchedulerInjected;
+
+  bool get _useNativeCravingNotice =>
+      !_legacyCravingSchedulerInjected &&
+      NotificationService.supportsAdaptiveNotices;
+
   /// v19 adds `reflection` (nightly reflections, autopsies, promises, friend
   /// notes, fix-your-life data; sealed while a PIN is set). v2–v18 states
   /// load with an empty reflection state; nothing else changes.
-  static const stateVersion = 19;
+  /// v20 adds the optional evening alert preference under realityCheck.
+  static const stateVersion = 20;
 
   /// Brutal self-reflection state (v19+).
   final ReflectionKeeper reflection;
@@ -579,6 +604,9 @@ class RecoveryController extends ChangeNotifier {
   Set<String> lockedNoteIds = {};
   CompanionState companion = const CompanionState();
 
+  /// Reality-check facts: prefs, rotation, optional weights (state v18).
+  RealityCheckState realityCheck = const RealityCheckState();
+
   /// In-app distance checks while NO LEAN is open (opt-in).
   bool zoneMonitoring = false;
 
@@ -757,6 +785,7 @@ class RecoveryController extends ChangeNotifier {
       ifThenPlans = IfThenPlan.decodeList(map['ifThenPlans']);
       await _refreshLockedNotes();
       companion = CompanionState.fromJson(map['companion']);
+      realityCheck = RealityCheckState.fromJson(map['realityCheck']);
       try {
         await reflection.load(map['reflection'], seal: requirePinAfterRelapse);
       } catch (_) {
@@ -796,6 +825,7 @@ class RecoveryController extends ChangeNotifier {
       unawaited(_syncWeeklyRecap());
       unawaited(_syncReflectionNotifications());
       unawaited(_syncGeofences());
+      unawaited(_syncRealityNotices());
     } catch (_) {
       isLoaded = false;
       loadStatus = RecoveryLoadStatus.error;
@@ -811,6 +841,7 @@ class RecoveryController extends ChangeNotifier {
   }
 
   Future<void> markOpened() async {
+    unawaited(_syncRealityNotices());
     try {
       await _transaction(() {
         if (lastOpenedAt != null &&
@@ -1076,27 +1107,34 @@ class RecoveryController extends ChangeNotifier {
       computeRiskWindowEvidence(events, riskWindow);
 
   /// Daily risk-window alerts built only from the user's own logged data.
-  List<RiskAlert> get riskAlertPlan => buildRiskAlertPlan(
-    window: riskWindow,
-    facts: computeRiskAlertFacts(
-      events: events,
-      window: riskWindow,
-      cleanSince: lastDose,
-    ),
-    userMessages: [
-      ?riskAlertOwnWords(
-        reflection.content,
-        reflection.settings,
-        hideSensitive: notificationPrefs.hideSensitive,
-      ),
-      ...reminderMessages,
-    ],
-    // Warn earlier when logged slips start before the window opens.
-    leadMinutes: adaptiveLeadMinutes(computeSlipPattern(events, riskWindow)),
-    planLine: _windowPlans.isEmpty
-        ? null
-        : planNotificationLine(_windowPlans.first),
-  );
+  List<RiskAlert> get riskAlertPlan =>
+      _buildRiskAlerts(includePersonalText: true);
+
+  List<RiskAlert> _buildRiskAlerts({required bool includePersonalText}) =>
+      buildRiskAlertPlan(
+        includePersonalText: includePersonalText,
+        window: riskWindow,
+        facts: computeRiskAlertFacts(
+          events: events,
+          window: riskWindow,
+          cleanSince: lastDose,
+        ),
+        userMessages: [
+          ?riskAlertOwnWords(
+            reflection.content,
+            reflection.settings,
+            hideSensitive: notificationPrefs.hideSensitive,
+          ),
+          ...reminderMessages,
+        ],
+        // Warn earlier when logged slips start before the window opens.
+        leadMinutes: adaptiveLeadMinutes(
+          computeSlipPattern(events, riskWindow),
+        ),
+        planLine: _windowPlans.isEmpty
+            ? null
+            : planNotificationLine(_windowPlans.first),
+      );
 
   List<IfThenPlan> get _windowPlans => plansForWindow(ifThenPlans);
 
@@ -1164,6 +1202,7 @@ class RecoveryController extends ChangeNotifier {
     if (ifThenPlans.isNotEmpty)
       'ifThenPlans': ifThenPlans.map((p) => p.toJson()).toList(),
     'companion': companion.toJson(),
+    'realityCheck': realityCheck.toJson(),
     'reflection': reflection.persisted,
     'zoneMonitoring': zoneMonitoring,
     'streetTiles': streetTiles,
@@ -1201,6 +1240,7 @@ class RecoveryController extends ChangeNotifier {
     futureLetters = _decodeLetters(map['futureLetters']);
     ifThenPlans = IfThenPlan.decodeList(map['ifThenPlans']);
     companion = CompanionState.fromJson(map['companion']);
+    realityCheck = RealityCheckState.fromJson(map['realityCheck']);
     reflection.restore(map['reflection']);
     relapseCooldownUntil = DateTime.tryParse(
       map['relapseCooldownUntil']?.toString() ?? '',
@@ -1247,6 +1287,17 @@ class RecoveryController extends ChangeNotifier {
             jsonEncode(before['reflection']) != jsonEncode(next['reflection']);
         if (riskOrPeakChanged) {
           unawaited(_syncRiskNotifications());
+        }
+        final quietHoursChanged =
+            before['quietHoursEnabled'] != next['quietHoursEnabled'] ||
+            jsonEncode(before['quietHours']) != jsonEncode(next['quietHours']);
+        if (riskOrPeakChanged ||
+            quietHoursChanged ||
+            ((_useNativeCravingNotice ||
+                    realityCheck.notify ||
+                    realityCheck.ambush) &&
+                jsonEncode(before['events']) != jsonEncode(next['events']))) {
+          unawaited(_syncRealityNotices());
         }
         if (riskOrPeakChanged ||
             before['cravingPeakHeadsUp'] != next['cravingPeakHeadsUp'] ||
@@ -1727,7 +1778,7 @@ class RecoveryController extends ChangeNotifier {
       for (final e in events)
         if (e.id != id) e,
     ];
-    final resetsLean = entry.effectiveType != RelapseType.benzo;
+    final resetsLean = entry.effectiveType.isLean;
     final resets =
         others
             .where((e) => resetsLeanCleanTimer(e) && !e.timestamp.isAfter(at))
@@ -1758,6 +1809,7 @@ class RecoveryController extends ChangeNotifier {
     List<FutureLetter> importedLetters = const [],
     List<RecoveryEvent> importedHidden = const [],
     CompanionState? importedCompanion,
+    RealityCheckState? importedRealityCheck,
     Object? importedReflection,
     Map<String, dynamic>? preferences,
     bool restorePreferences = false,
@@ -1808,6 +1860,9 @@ class RecoveryController extends ChangeNotifier {
         futureLetters = [...futureLetters, ...newLetters];
         if (importedCompanion != null) {
           companion = companion.mergeImported(importedCompanion);
+        }
+        if (importedRealityCheck != null) {
+          realityCheck = realityCheck.mergeImported(importedRealityCheck);
         }
         if (importedReflection != null) {
           await reflection.mergeImported(
@@ -1957,7 +2012,11 @@ class RecoveryController extends ChangeNotifier {
     final due = event.timestamp.add(cravingCheckDelay);
     if (due.isAfter(_now())) {
       try {
-        await _scheduleCravingCheck(due);
+        if (_useNativeCravingNotice && entry.intensity >= 8) {
+          await _cancelCravingCheck();
+        } else {
+          await _scheduleCravingCheck(due);
+        }
       } catch (_) {
         /* Notifications never block local history. */
       }
@@ -1976,17 +2035,29 @@ class RecoveryController extends ChangeNotifier {
   /// nagged about.
   RecoveryEvent? get pendingCravingCheck {
     final now = _now();
-    final checked = {
-      for (final e in events)
-        if (e.type == RecoveryEventType.cravingCheck) e.metadata['cravingId'],
-    };
     final latest = events
-        .where((e) => e.type == RecoveryEventType.craving)
+        .where(
+          (e) =>
+              e.type == RecoveryEventType.craving && !e.timestamp.isAfter(now),
+        )
         .lastOrNull;
-    if (latest == null || checked.contains(latest.id)) return null;
+    if (latest == null ||
+        events.any(
+          (e) =>
+              e.type == RecoveryEventType.cravingCheck &&
+              e.metadata['cravingId'] == latest.id,
+        )) {
+      return null;
+    }
     final age = now.difference(latest.timestamp);
     if (age < cravingCheckDelay || age > cravingCheckExpiry) return null;
     return latest;
+  }
+
+  RecoveryEvent? adaptiveRecheckFor(String id) {
+    final plan = planStrongCravingNotice(events, _now(), notificationPrefs);
+    if (plan?.event.id != id || _now().isBefore(plan!.opens)) return null;
+    return plan.event;
   }
 
   /// Records how a craving feels on recheck (0 = gone). The outcome is
@@ -2162,7 +2233,7 @@ class RecoveryController extends ChangeNotifier {
         final richEntry = richEntries?[index];
         final entryResetsLean = richEntry == null
             ? true
-            : richEntry.effectiveType != RelapseType.benzo;
+            : richEntry.effectiveType.isLean;
         final resets =
             events
                 .where(
@@ -2536,7 +2607,7 @@ class RecoveryController extends ChangeNotifier {
         );
         NotificationService.instance.prefs = notificationPrefs;
         unawaited(NotificationService.instance.applyPrivacy());
-      });
+      }).then((_) => _syncRealityNotices());
 
   /// Network privacy choice; never needs authentication.
   Future<void> setStreetTiles(bool enabled) => _transaction(() async {
@@ -2993,6 +3064,203 @@ class RecoveryController extends ChangeNotifier {
     }
   }
 
+  /// Reality check (state v20) -----------------------------------------
+
+  /// His numbers for the fact templates, from the live history.
+  RealityStats get realityStats => RealityStats.compute(
+    events: events,
+    now: _now(),
+    dailySpend: dailySpend,
+    riskWindow: riskWindow,
+    streak: streak,
+    longestStreak: longestStreak,
+    weights: realityCheck.weights,
+  );
+
+  /// Receipts his own history supports right now, strongest first. Empty
+  /// when receipts are off. Computed live; nothing is stored.
+  List<Receipt> get receipts {
+    if (!realityCheck.receipts) return const [];
+    final stats = realityStats;
+    return computeReceipts(
+      events: events,
+      now: _now(),
+      riskWindow: riskWindow,
+      spent30: stats.spent30,
+      spentTotal: stats.spentTotal,
+      additionalActivity: [
+        for (final entry in reflection.content.entries)
+          if (entry.kind == ReflectionKind.nightly) entry.createdAt,
+      ],
+      writings: [
+        for (final l in futureLetters) (text: l.text, at: l.createdAt),
+        for (final entry in reflection.content.entries)
+          for (final answer in entry.answers)
+            (text: answer.answer, at: entry.createdAt),
+      ],
+    );
+  }
+
+  /// The receipt on the Home card, when it is a receipt turn and today's
+  /// data still supports it.
+  Receipt? get homeReceipt {
+    if (!realityCheck.homeShowsReceipt) return null;
+    final id = realityCheck.currentReceiptId;
+    return receipts.where((r) => r.id == id).firstOrNull;
+  }
+
+  /// The receipt drawn for the after-log sheet (factual wording).
+  Receipt? afterLogReceipt;
+
+  /// Rotates the Home fact when it is stale (or [force]). Every fact is
+  /// shown once before any repeats.
+  Future<void> rotateRealityFact({bool force = false}) async {
+    if (!isLoaded) return;
+    if (!force && !realityCheck.needsRotation(_now())) return;
+    try {
+      await _transaction(() {
+        realityCheck = realityCheck.nextHome(
+          _now(),
+          receiptIds: receipts.map((r) => r.id).toList(),
+        );
+      });
+    } on RecoverySaveException {
+      /* The shell shows the non-blocking save error. */
+    }
+  }
+
+  /// Pick a factual safety card without moving the Home rotation.
+  Future<String?> drawAfterLogFact() async {
+    if (!isLoaded || !realityCheck.afterLog) return null;
+    afterLogReceipt = afterLogReceipts(receipts).firstOrNull;
+    return afterLogFacts[realityStats.leanUses % afterLogFacts.length].id;
+  }
+
+  @visibleForTesting
+  Future<void> updateRealityForTest(RealityCheckState next) =>
+      _transaction(() => realityCheck = next);
+
+  Future<void> setRealityCheckPrefs({
+    bool? homeCard,
+    bool? afterLog,
+    bool? notify,
+    bool? friendLines,
+    bool? receipts,
+    bool? ambush,
+  }) async {
+    await _transaction(() {
+      realityCheck = realityCheck.copyWith(
+        receipts: receipts,
+        ambush: ambush,
+        homeCard: homeCard,
+        afterLog: afterLog,
+        notify: notify,
+        friendLines: friendLines,
+      );
+    });
+    await _syncRealityNotices();
+  }
+
+  /// Optional weight log. Rejects values outside 25–300 kg.
+  Future<void> addWeight(double kg, {DateTime? at}) => _transaction(() {
+    realityCheck = realityCheck.withWeight(
+      WeightEntry(id: const Uuid().v4(), at: at ?? _now(), kg: kg),
+    );
+  });
+
+  Future<void> removeWeight(String id) => _transaction(() {
+    realityCheck = realityCheck.withoutWeight(id);
+  });
+
+  /// Next 7 days of fact notifications, or none when off. Quiet hours mute.
+  List<RealityNotice> get realityNoticePlan => realityCheck.notify
+      ? planRealityNotices(
+          now: _now(),
+          window: riskWindow,
+          muted: notificationPrefs.inQuietHours,
+          includeFriendLines: realityCheck.friendLines,
+          daySeven: (at) => daySevenReceipt(events, at, lastDose) != null,
+          receipts: notifiableReceipts(receipts),
+        )
+      : const [];
+
+  Future<void> _realityNotificationSync = Future.value();
+
+  Future<void> _syncRealityNotices() {
+    return _realityNotificationSync = _realityNotificationSync.then((_) async {
+      try {
+        final now = _now().toLocal();
+        final checkIns = [
+          for (final entry in reflection.content.entries)
+            if (entry.kind == ReflectionKind.nightly) entry.createdAt,
+        ];
+        final evenings = realityCheck.ambush && realityCheck.receipts
+            ? planAmbushDays(
+                events: events,
+                nightlyCheckIns: checkIns,
+                now: now,
+                muted: notificationPrefs.inQuietHours,
+                configuredStartMinute: riskWindow.startMinutes,
+                includeAnswered: true,
+              )
+            : const <AmbushDay>[];
+        final urge = _useNativeCravingNotice
+            ? planStrongCravingNotice(events, now, notificationPrefs)
+            : null;
+        final daily = withoutOverlappingReceipts(
+          realityNoticePlan,
+          evenings,
+          urge,
+        );
+        await NotificationService.instance.scheduleAdaptiveNotices(
+          now: now,
+          evenings: evenings,
+          daily: daily,
+          urge: urge,
+          preferences: notificationPrefs,
+        );
+        await _observeRealityNotices?.call(daily);
+      } catch (_) {
+        /* Notifications never block local history. */
+      }
+    });
+  }
+
+  String get adaptiveCheckInCoaching {
+    final now = _now().toLocal();
+    final hours = realityCheck.receipts
+        ? DangerHours.fromUses(
+            events.where(isLeanUse).map((e) => e.timestamp).toList(),
+            now,
+          )
+        : null;
+    return checkInCoaching(hours, whatWorked);
+  }
+
+  String? get weekOneReceipt =>
+      realityCheck.receipts ? daySevenReceipt(events, _now(), lastDose) : null;
+
+  ReceiptCount? get highCravingReceipt =>
+      realityCheck.receipts ? cravingOutcomes(events, _now()) : null;
+
+  ReceiptCount? get sosReceipt =>
+      realityCheck.receipts ? sosOutcomes(events, _now()) : null;
+
+  String? get pledgeReceipt {
+    if (!realityCheck.receipts) return null;
+    final history = pledgeOutcomes(events, _now());
+    if (history.total == 0) return null;
+    return 'On ${history.count} of ${history.total} past pledge days, '
+        'you logged a use after the pledge that same day.';
+  }
+
+  Future<void> recordEveningCheckIn() => appendEvent(
+    RecoveryEvent.create(
+      type: RecoveryEventType.cleanCheckIn,
+      timestamp: _now(),
+    ),
+  );
+
   Future<void> updateCompanion(
     CompanionState Function(CompanionState) change,
   ) => _transaction(() async {
@@ -3403,6 +3671,8 @@ class RecoveryController extends ChangeNotifier {
   Future<void> resyncRiskNotifications() async {
     await _syncRiskNotifications();
     await _syncCravingPeak();
+    await _syncDailyCheckIn();
+    await _syncRealityNotices();
   }
 
   CravingPeakInsight get cravingPeakInsight =>
@@ -3552,7 +3822,7 @@ class RecoveryController extends ChangeNotifier {
     try {
       if (riskReminders) {
         await NotificationService.instance.scheduleRiskWindow(
-          riskAlertPlan,
+          _buildRiskAlerts(includePersonalText: false),
           riskWindow: riskWindow,
         );
       } else {
@@ -3703,7 +3973,7 @@ class RecoveryController extends ChangeNotifier {
     if (index == -1 || events[index].type != RecoveryEventType.relapse) {
       return ProtectedActionResult.denied;
     }
-    if (type == RelapseType.benzo) {
+    if (type != null && !type.isLean) {
       final authorization = await _authorizeProtectedAction(
         pin: pin,
         tryBiometrics: tryBiometrics,
@@ -3718,7 +3988,7 @@ class RecoveryController extends ChangeNotifier {
       ..['detailsCompletedAt'] = DateTime.now().toIso8601String();
     if (type != null) {
       metadata['relapseType'] = type.name;
-      if (type == RelapseType.benzo) metadata['streakLost'] = 0;
+      if (!type.isLean) metadata['streakLost'] = 0;
     }
     if (note.trim().isNotEmpty) metadata['note'] = note.trim();
     events[index] = events[index].copyWith(

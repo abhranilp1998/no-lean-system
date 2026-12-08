@@ -126,7 +126,7 @@ class _CravingTile extends StatelessWidget {
               StatusPill(label: entry.trigger.toUpperCase(), color: color),
               const Spacer(),
               Text(
-                DateFormat('MMM d  •  HH:mm').format(entry.createdAt),
+                DateFormat('MMM d  •  HH:mm').format(entry.createdAt.toLocal()),
                 style: microStyle,
               ),
             ],

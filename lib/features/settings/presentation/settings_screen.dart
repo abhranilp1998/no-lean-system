@@ -1,4 +1,6 @@
 import '../../../core/layout/tab_layout.dart';
+import '../../reality_check/domain/reality_facts.dart';
+import '../../reality_check/presentation/reality_check_screen.dart';
 
 import 'package:flutter/material.dart';
 
@@ -68,6 +70,15 @@ class SettingsScreen extends ConsumerWidget {
                   : 'Previews, add to home screen, views, privacy',
               color: cyan,
               onTap: () => WidgetsScreen.open(context),
+            ),
+            SettingAction(
+              key: const ValueKey('settings-reality-check'),
+              icon: Icons.fact_check_outlined,
+              title: 'Reality check',
+              subtitle:
+                  '${realityFacts.length} sourced facts // weight log // daily fact ${recovery.realityCheck.notify ? 'ON' : 'OFF'}',
+              color: red,
+              onTap: () => RealityCheckScreen.open(context),
             ),
             SettingAction(
               icon: Icons.edit_note,

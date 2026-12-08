@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -14,6 +15,10 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../../core/theme/app_theme.dart';
+import '../../reality_check/domain/actionable_notices.dart';
+import '../../reality_check/domain/reality_notifications.dart';
+import '../../reality_check/domain/recovery_receipts.dart';
+import '../../../core/utils/formatters.dart' as app_time;
 import '../domain/notification_copy.dart';
 import '../domain/craving_peak.dart';
 import '../../dates/domain/high_risk_dates.dart';
@@ -242,7 +247,11 @@ class NotificationService {
   }) async {
     // Zone alerts are critical: quiet hours never mute them.
     final policy = prefs ?? this.prefs;
-    final surface = dangerZoneSurface(prefs: policy, title: title, body: body);
+    final surface = dangerZoneSurface(
+      prefs: policy,
+      title: 'Check your surroundings',
+      body: 'Move away if you can, or open the app to check in.',
+    );
     try {
       await _initialize(requestPermission: false);
       await _plugin.show(
@@ -286,8 +295,8 @@ class NotificationService {
       await _initialize(requestPermission: true);
       final surface = positionStatusSurface(
         prefs: prefs,
-        title: title,
-        body: body,
+        title: 'Position status',
+        body: 'Open the app for your current status.',
       );
       await _plugin.show(
         positionStatusId,
@@ -335,7 +344,6 @@ class NotificationService {
     required bool usedOpensApp,
   }) async {
     await cancelDailyCheckIn();
-    if (checkInInQuietHours(prefs, minutes)) return false;
     try {
       await _initialize(requestPermission: true);
       final surface = dailyCheckInSurface(
@@ -343,28 +351,43 @@ class NotificationService {
         usedOpensApp: usedOpensApp,
       );
       final now = tz.TZDateTime.now(tz.local);
-      var when = tz.TZDateTime(
-        tz.local,
-        now.year,
-        now.month,
-        now.day,
-        minutes ~/ 60,
-        minutes % 60,
-      );
-      if (!when.isAfter(now)) when = when.add(const Duration(days: 1));
-      await scheduleWithExactFallback(
-        exactAllowed: await exactAlarmsAllowed(),
-        schedule: (mode) => _plugin.zonedSchedule(
-          dailyCheckInId,
-          surface.title,
-          surface.body,
-          when,
-          NotificationDetails(android: androidDetailsFor(surface)),
-          androidScheduleMode: mode,
-          matchDateTimeComponents: DateTimeComponents.time,
-        ),
-      );
-      return true;
+      var exact = await exactAlarmsAllowed();
+      var scheduled = false;
+      for (
+        var weekday = DateTime.monday;
+        weekday <= DateTime.sunday;
+        weekday++
+      ) {
+        final minute = weekday == DateTime.sunday
+            ? sundayCheckInMinute(minutes)
+            : minutes;
+        if (checkInInQuietHours(prefs, minute)) continue;
+        final delta = (weekday - now.weekday) % 7;
+        tz.TZDateTime at(int days) => tz.TZDateTime(
+          tz.local,
+          now.year,
+          now.month,
+          now.day + days,
+          0,
+          minute,
+        );
+        final next = at(delta);
+        final mode = await scheduleWithExactFallback(
+          exactAllowed: exact,
+          schedule: (mode) => _plugin.zonedSchedule(
+            dailyCheckInId + weekday - 1,
+            surface.title,
+            surface.body,
+            next.isAfter(now) ? next : at(delta + 7),
+            NotificationDetails(android: androidDetailsFor(surface)),
+            androidScheduleMode: mode,
+            matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
+          ),
+        );
+        exact = mode == AndroidScheduleMode.exactAllowWhileIdle;
+        scheduled = true;
+      }
+      return scheduled;
     } catch (_) {
       return false;
     }
@@ -372,17 +395,94 @@ class NotificationService {
 
   Future<void> cancelDailyCheckIn() async {
     try {
-      await _plugin.cancel(dailyCheckInId);
+      for (var offset = 0; offset < 7; offset++) {
+        await _plugin.cancel(dailyCheckInId + offset);
+      }
     } catch (_) {
       // Optional on tests and unsupported platforms.
     }
   }
 
-  static const codeTimerId = 700;
+  static bool get supportsAdaptiveNotices =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  bool _legacyRealityNoticesCleared = false;
+
+  Future<void> scheduleAdaptiveNotices({
+    required DateTime now,
+    required List<AmbushDay> evenings,
+    required List<RealityNotice> daily,
+    required StrongCravingNotice? urge,
+    required NotificationPrefs preferences,
+  }) async {
+    if (!supportsAdaptiveNotices) return;
+    try {
+      // Cancel the scheduled receivers left by previous APKs before publishing
+      // the new policy, including when all choices are currently off.
+      if (!_legacyRealityNoticesCleared) {
+        for (var id = realityNoticeFirstId; id <= realityNoticeLastId; id++) {
+          await _plugin.cancel(id);
+        }
+        _legacyRealityNoticesCleared = true;
+      }
+      if (evenings.isNotEmpty || daily.isNotEmpty || urge != null) {
+        await _initialize(requestPermission: true);
+      }
+      final last = DateTime(
+        now.year,
+        now.month,
+        now.day + receiptLookbackDays + 7,
+      );
+      final private = preferences.hideSensitive;
+      final plan = jsonEncode({
+        'version': 2,
+        'lastDate': app_time.dateKey(last),
+        'private': private,
+        if (preferences.quietHoursEnabled)
+          'quiet': preferences.quietHours.toJson(),
+        'days': [
+          for (final day in evenings)
+            if (!day.answered)
+              {
+                'date': day.date,
+                'start': day.startMinute,
+                'end': day.endMinute,
+                'since': day.checkInSince,
+                'body': private ? neutralNotificationText.body : day.body,
+              },
+        ],
+        'daily': [
+          for (final notice in daily)
+            {
+              'date': localNoticeDate(notice.at),
+              'start': notice.at.hour * 60 + notice.at.minute,
+              'body': private ? neutralNotificationText.body : notice.body,
+            },
+        ],
+        if (urge != null)
+          'urge': {
+            'key': urge.event.id,
+            'start': urge.opens.millisecondsSinceEpoch,
+            'end': urge.expires.millisecondsSinceEpoch,
+            'since': urge.event.timestamp.millisecondsSinceEpoch,
+            'body': private
+                ? 'Your follow-up is due. Tap to answer now.'
+                : urge.body,
+          },
+      });
+      await const MethodChannel(
+        'no_lean/evening_check_in',
+      ).invokeMethod<void>('replace', plan);
+    } catch (_) {
+      // Notifications are optional and must not block saving recovery logs.
+    }
+  }
 
   /// Non-critical: tells the user a Code Instead block ended while the app
   /// was in the background. Skipped entirely when it would land in quiet
   /// hours. Returns whether it was scheduled.
+  static const codeTimerId = 700;
+
   Future<bool> scheduleCodeTimer({
     required DateTime endsAt,
     required String task,
@@ -919,7 +1019,7 @@ class NotificationService {
                 actions: [
                   AndroidNotificationAction(
                     reflectionOpenAction,
-                    prefs.label('ANSWER NOW', 'OPEN'),
+                    prefs.label('ANSWER NOW', 'ANSWER'),
                     showsUserInterface: true,
                     cancelNotification: true,
                   ),
@@ -950,8 +1050,8 @@ class NotificationService {
         await post(
           c.id,
           next(c.minutes, c.weekday),
-          c.title,
-          c.body,
+          'Scheduled check-in',
+          'Open the app to see your plan.',
           DateTimeComponents.dayOfWeekAndTime,
         );
       }
@@ -1006,7 +1106,10 @@ class NotificationService {
         if (!prefs.allows(NotificationKind.highRiskDate, nudge.fireAt)) {
           continue;
         }
-        final text = prefs.textFor(nudge.title, nudge.body);
+        final text = prefs.textFor(
+          'Plan ahead',
+          'Open the app to review your upcoming plan.',
+        );
         await scheduleWithExactFallback(
           exactAllowed: exactAllowed,
           schedule: (mode) => _plugin.zonedSchedule(

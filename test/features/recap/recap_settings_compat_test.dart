@@ -40,8 +40,8 @@ void main() {
   test('the state version is not bumped by this feature', () {
     // Release 1.8.0-beta.1 carries state v18 / backup v13 from other PRs;
     // this feature adds no bump of its own on top.
-    expect(RecoveryController.stateVersion, 19);
-    expect(BackupService.currentBackupVersion, 14);
+    expect(RecoveryController.stateVersion, 20);
+    expect(BackupService.currentBackupVersion, 15);
   });
 
   test(

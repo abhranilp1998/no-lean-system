@@ -37,6 +37,7 @@ import 'widgets/dashboard_notice_center.dart';
 import '../../progress/presentation/widgets/swap_watch_card.dart';
 import '../../dates/presentation/high_risk_dates_card.dart';
 import 'widgets/risk_window_banner.dart';
+import '../../reality_check/presentation/reality_check_widgets.dart';
 import '../../zones/presentation/zone_use_check_card.dart';
 import '../domain/rough_day.dart';
 import 'rough_day_home.dart';
@@ -88,6 +89,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               lockArmed: recovery.peakHourLock,
             ),
           if (recovery.isRiskWindow) const SizedBox(height: 14),
+          const TellEntryButton(),
+          const SizedBox(height: 14),
           const PlanNowCard(),
           Text('THE COUNTER', style: eyebrowStyle.copyWith(color: cyan)),
           const SizedBox(height: 6),
@@ -119,7 +122,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     // overflow the card.
                     Flexible(
                       child: Text(
-                        'LIVE SINCE ${DateFormat('MMM d • HH:mm').format(recovery.lastDose)}',
+                        'LIVE SINCE ${DateFormat('MMM d • HH:mm').format(recovery.lastDose.toLocal())}',
                         style: microStyle,
                         textAlign: TextAlign.end,
                         maxLines: 1,
@@ -166,6 +169,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             ),
             const SizedBox(height: 14),
           ],
+          const WeekOneReceiptCard(),
           const CravingRecheckCard(),
           const ZoneUseCheckCard(),
           const WhatWorkedCard(),
@@ -263,6 +267,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             onSetGoal: () => showSavingsGoalDialog(context, ref),
           ),
           const SizedBox(height: 22),
+          const RealityCheckCard(),
           Text(
             'ADAPTIVE INSIGHT',
             style: eyebrowStyle.copyWith(color: magenta),
@@ -383,8 +388,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ],
             ),
           ),
-          const SizedBox(height: 14),
-          const TellMeAnythingCard(),
         ],
       ),
     );

@@ -4,6 +4,11 @@ import 'data_fixes_v12.dart';
 enum RelapseType { fullLean, partial, alcohol, benzo, leanPlusAlcohol, other }
 
 extension RelapseTypeLabel on RelapseType {
+  bool get isLean =>
+      this == RelapseType.fullLean ||
+      this == RelapseType.partial ||
+      this == RelapseType.leanPlusAlcohol;
+
   String get label => switch (this) {
     RelapseType.fullLean => 'FULL LEAN',
     RelapseType.partial => 'PARTIAL / SIP',

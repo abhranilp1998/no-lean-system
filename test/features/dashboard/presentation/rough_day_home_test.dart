@@ -130,6 +130,34 @@ void main() {
     expect(find.text(roughDayBackLabel), findsOneWidget);
   });
 
+  testWidgets('Tell is reachable from both Home modes with the input focused', (
+    tester,
+  ) async {
+    await pumpDash(tester);
+    const entryKey = ValueKey('tell-open');
+    const inputKey = ValueKey('tell-input');
+    final entry = find.byKey(entryKey);
+    final input = find.byKey(inputKey);
+    final before = c.events.toList();
+
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+    expect(input, findsOneWidget);
+    expect(tester.testTextInput.isVisible, isTrue);
+    await tester.enterText(input, 'Never sent this draft');
+    Navigator.of(tester.element(input)).pop();
+    await tester.pumpAndSettle();
+    expect(c.events, before);
+
+    await c.enterRoughDay(source: RoughDaySource.struggling);
+    await tester.pump();
+    expect(find.byKey(const ValueKey('rough-day-home')), findsOneWidget);
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+    expect(input, findsOneWidget);
+    expect(tester.widget<TextField>(input).controller!.text, isEmpty);
+  });
+
   testWidgets('a logged slip also switches the home', (tester) async {
     await pumpDash(tester);
     await c.recordRelapse(

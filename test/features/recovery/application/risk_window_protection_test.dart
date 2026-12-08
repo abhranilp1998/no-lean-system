@@ -92,7 +92,7 @@ void main() {
         ),
         ProtectedActionResult.authenticationRequired,
       );
-      expect(controller.riskWindow.endMinutes, 21 * 60);
+      expect(controller.riskWindow.endMinutes, 22 * 60);
     },
   );
 

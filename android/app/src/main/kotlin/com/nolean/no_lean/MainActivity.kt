@@ -131,6 +131,19 @@ class MainActivity : FlutterFragmentActivity() {
                 result.notImplemented()
             }
         }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "no_lean/evening_check_in")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "replace") {
+                    result.notImplemented()
+                } else {
+                    try {
+                        EveningCheckInReceiver.replace(this, call.arguments as String)
+                        result.success(null)
+                    } catch (_: Exception) {
+                        result.error("EVENING_CHECK_IN", "Could not save the local reminder plan", null)
+                    }
+                }
+            }
         widgetActionChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             "no_lean/widget_actions",
@@ -199,7 +212,10 @@ class MainActivity : FlutterFragmentActivity() {
         return when (val action = intent?.getStringExtra(EXTRA_WIDGET_ACTION)) {
             WIDGET_ACTION_SOS, WIDGET_ACTION_CRAVING, WIDGET_ACTION_RELAPSE, WIDGET_ACTION_CODE -> action
             WIDGET_ACTION_WAVE, WIDGET_ACTION_MAP, WIDGET_ACTION_LETTER -> action
-            else -> null
+            "recovery_check_in", "recovery_receipt" -> action
+            else -> action?.takeIf {
+                it.startsWith("recovery_recheck:") && it.length in 18..160
+            }
         }
     }
 

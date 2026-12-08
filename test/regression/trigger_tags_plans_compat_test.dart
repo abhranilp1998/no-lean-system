@@ -324,8 +324,8 @@ void main() {
   );
 
   test('no event type, state or backup version change', () {
-    expect(RecoveryController.stateVersion, 19);
-    expect(BackupService.currentBackupVersion, 14);
+    expect(RecoveryController.stateVersion, 20);
+    expect(BackupService.currentBackupVersion, 15);
     expect(
       RecoveryEventType.values.map((t) => t.name),
       isNot(anyOf(contains('triggerTag'), contains('ifThenPlan'))),

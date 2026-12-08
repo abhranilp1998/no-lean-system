@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 
+import '../../reality_check/domain/actionable_notices.dart';
+
 class WidgetActionService {
   WidgetActionService._();
 
@@ -57,7 +59,8 @@ class WidgetActionService {
   }
 
   void _emit(Object? action) {
-    if (action is String && supportedActions.contains(action)) {
+    if (action is String &&
+        (supportedActions.contains(action) || isAdaptiveNoticeAction(action))) {
       _actions.add(action);
     }
   }
