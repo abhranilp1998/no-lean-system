@@ -37,6 +37,7 @@ enum NotificationKind {
 
   /// Nightly reflection and the user's own alerts. Non-critical.
   reflection,
+
   /// Daily self-taper check-in reminder. Non-critical: muted in quiet hours.
   taperCheckIn,
 }

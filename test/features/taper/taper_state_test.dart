@@ -104,22 +104,19 @@ void main() {
     },
   );
 
-  test(
-    'taper is read by field, not version: a v18 state from the old taper '
-    'build keeps its plan',
-    () async {
-      final (src, _, _) = await load(jsonEncode(legacy(17)));
-      await src.startTaper(startMl: 110, pace: TaperPace.standard);
-      final old = {...legacy(18), 'taper': src.taper.toJson()};
-      final (c, store, _) = await load(jsonEncode(old));
-      expect(c.loadStatus, RecoveryLoadStatus.ready);
-      expect(c.taper.active!.targetMl, 110);
-      await c.holdTaper();
-      final saved = jsonDecode(store.value!) as Map<String, dynamic>;
-      expect(saved['stateVersion'], 21);
-      expect((saved['taper'] as Map)['plans'], isNotEmpty);
-    },
-  );
+  test('taper is read by field, not version: a v18 state from the old taper '
+      'build keeps its plan', () async {
+    final (src, _, _) = await load(jsonEncode(legacy(17)));
+    await src.startTaper(startMl: 110, pace: TaperPace.standard);
+    final old = {...legacy(18), 'taper': src.taper.toJson()};
+    final (c, store, _) = await load(jsonEncode(old));
+    expect(c.loadStatus, RecoveryLoadStatus.ready);
+    expect(c.taper.active!.targetMl, 110);
+    await c.holdTaper();
+    final saved = jsonDecode(store.value!) as Map<String, dynamic>;
+    expect(saved['stateVersion'], 21);
+    expect((saved['taper'] as Map)['plans'], isNotEmpty);
+  });
 
   test('a newer state than v21 is kept unchanged, not overwritten', () async {
     final raw = jsonEncode({...legacy(17), 'stateVersion': 22});
