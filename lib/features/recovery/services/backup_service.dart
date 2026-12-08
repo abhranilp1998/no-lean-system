@@ -7,6 +7,7 @@ import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../companion/domain/companion_state.dart';
 import '../../../core/services/feedback_preferences.dart';
 import '../../dashboard/domain/dashboard_notice_style.dart';
 import '../application/recovery_controller.dart';
@@ -15,8 +16,11 @@ import '../domain/effect_intensity.dart';
 import '../domain/events_csv.dart';
 import '../domain/legacy_recovery_migration.dart';
 import '../domain/quantity_upgrade.dart';
+import '../domain/data_fixes_v12.dart';
 import '../domain/recovery_event.dart';
 import '../../zones/domain/danger_zone.dart';
+import '../../letters/domain/future_letter.dart';
+import '../../widgets/domain/fullscreen_widgets.dart';
 import 'android_document_export.dart';
 
 class BackupPreview {
@@ -27,7 +31,18 @@ class BackupPreview {
     required this.events,
     required this.preferences,
     this.zones = const [],
+    this.letters = const [],
+    this.withdrawal,
+    this.companion,
+    this.hiddenDuplicates = const [],
+    this.feedbackNotes,
   });
+
+  /// (C) Double-tap copies hidden (not deleted) by the v12 fixes.
+  final List<RecoveryEvent> hiddenDuplicates;
+
+  /// (C) Raw feedback notes (backup v12+); see feedback_notes_backup.dart.
+  final Object? feedbackNotes;
 
   final int eventCount;
   final DateTime? oldestEventDate;
@@ -37,6 +52,16 @@ class BackupPreview {
 
   /// Danger zones (backup format 4+). Merged by ID on import.
   final List<DangerZone> zones;
+
+  /// Notes to self (backup format 9+). Merged by ID on import.
+  final List<FutureLetter> letters;
+
+  /// Optional withdrawal check-ins and companion answers. Not versioned:
+  /// older apps ignore the key, newer apps merge it when present.
+  final Object? withdrawal;
+
+  /// Companion data (backup format 11+). Merged on import.
+  final CompanionState? companion;
 
   bool get hasPreferences => preferences != null && preferences!.isNotEmpty;
 }
@@ -72,7 +97,14 @@ class BackupService {
   /// bottle-only notes keep their unknown volume); older apps refuse newer formats instead of
   /// failing per event. Format 8 adds `appUnlock` events (app lock exit
   /// plan); the app-lock policy itself is device-specific and never exported.
-  static const int currentBackupVersion = 8;
+  /// Format 9 adds `futureLetters` (notes to self); older formats import with
+  /// none and imports merge notes by ID. Format 10 adds the
+  /// `stretchedWidgetView` preference; older formats keep the current choice.
+  /// Format 11 adds `companion` (substances, triggers, reach-out texts,
+  /// message history, slip notes); older formats import without it.
+  /// v12: (C) data fixes — dose amount/unit consistency, lean brands,
+  /// double-tap dedupe. Older backups are fixed on read.
+  static const int currentBackupVersion = 12;
   static const int maxBackupBytes = 5 * 1024 * 1024;
   static const int maxEventCount = 50000;
 
@@ -81,10 +113,24 @@ class BackupService {
     List<RecoveryEvent> events, {
     required Map<String, dynamic> preferences,
     List<DangerZone> zones = const [],
+    List<FutureLetter> letters = const [],
+    Map<String, Object>? withdrawal,
+    CompanionState? companion,
+    List<RecoveryEvent> hiddenDuplicates = const [],
+    Object? feedbackNotes,
   }) {
     return exportJson(
       jsonEncode(
-        buildBackupPayload(events, preferences: preferences, zones: zones),
+        buildBackupPayload(
+          events,
+          preferences: preferences,
+          zones: zones,
+          letters: letters,
+          withdrawal: withdrawal,
+          companion: companion,
+          hiddenDuplicates: hiddenDuplicates,
+          feedbackNotes: feedbackNotes,
+        ),
       ),
     );
   }
@@ -94,14 +140,25 @@ class BackupService {
     List<RecoveryEvent> events, {
     required Map<String, dynamic> preferences,
     List<DangerZone> zones = const [],
+    List<FutureLetter> letters = const [],
+    Map<String, Object>? withdrawal,
+    CompanionState? companion,
+    List<RecoveryEvent> hiddenDuplicates = const [],
+    Object? feedbackNotes,
   }) {
     return {
       'version': currentBackupVersion,
       'exportedAt': DateTime.now().toIso8601String(),
       'events': events.map((event) => event.toJson()).toList(),
       'zones': zones.map((zone) => zone.toJson()).toList(),
+      'futureLetters': letters.map((l) => l.toJson()).toList(),
       'preferences': preferences,
       'excludedSecureData': const ['relapsePin', 'trustedContact'],
+      'withdrawal': ?withdrawal,
+      if (companion != null) 'companion': companion.toJson(),
+      if (hiddenDuplicates.isNotEmpty)
+        'hiddenDuplicates': hiddenDuplicates.map((e) => e.toJson()).toList(),
+      'feedbackNotes': ?feedbackNotes,
     };
   }
 
@@ -383,9 +440,11 @@ class BackupService {
       }
       var map = Map<String, dynamic>.from(decoded);
       var upgradeQuantities = false;
+      var applyV12Fixes = false;
       if (!map.containsKey('version') && map['stateVersion'] is int) {
         final stateVersion = map['stateVersion'] as int;
         upgradeQuantities = stateVersion < 12;
+        applyV12Fixes = stateVersion < 17;
         if (stateVersion < 2 ||
             stateVersion > RecoveryController.stateVersion) {
           throw FormatException(
@@ -399,6 +458,11 @@ class BackupService {
               : map['events'],
           'preferences': legacyExportPreferences(map),
           if (map['zones'] != null) 'zones': map['zones'],
+          if (map['futureLetters'] != null)
+            'futureLetters': map['futureLetters'],
+          if (map['companion'] != null) 'companion': map['companion'],
+          if (map['hiddenDuplicates'] != null)
+            'hiddenDuplicates': map['hiddenDuplicates'],
         };
       }
       final version = map['version'];
@@ -408,6 +472,7 @@ class BackupService {
       // Convert only quantities whose units establish the volume/count.
       // Legacy bottle notes stay text: no historical size was recorded.
       if (version <= 6) upgradeQuantities = true;
+      if (version < 12) applyV12Fixes = true;
 
       final rawEvents = map['events'];
       if (rawEvents is! List) {
@@ -421,6 +486,17 @@ class BackupService {
       final nowLimit = DateTime.now().add(const Duration(days: 1));
       final earliest = DateTime.utc(2000);
       final events = <RecoveryEvent>[];
+      final hidden = <RecoveryEvent>[];
+      final rawHidden = map['hiddenDuplicates'];
+      if (rawHidden is List) {
+        for (final raw in rawHidden.take(maxEventCount)) {
+          if (raw is! Map) continue;
+          try {
+            final e = RecoveryEvent.fromJson(Map<String, dynamic>.from(raw));
+            if (ids.add(e.id)) hidden.add(e);
+          } catch (_) {}
+        }
+      }
       for (final rawEvent in rawEvents) {
         if (rawEvent is! Map) {
           throw const FormatException('Every event must be a JSON object.');
@@ -440,6 +516,23 @@ class BackupService {
         }
         events.add(upgradeQuantities ? upgradeEventQuantity(event) : event);
       }
+      if (applyV12Fixes) {
+        final bottle =
+            map['bottleMl'] ??
+            (map['preferences'] is Map
+                ? (map['preferences'] as Map)['bottleMl']
+                : null);
+        final fixed = applyDataFixesV12(
+          events,
+          bottleMl: isValidBottleMl(bottle is num ? bottle : null)
+              ? (bottle as num).toDouble()
+              : defaultBottleMl,
+        );
+        events
+          ..clear()
+          ..addAll(fixed.events);
+        hidden.addAll(fixed.hidden);
+      }
       events.sort((a, b) => a.timestamp.compareTo(b.timestamp));
 
       final preferences = version >= 2
@@ -448,6 +541,7 @@ class BackupService {
       final zones = version >= 4 || map['zones'] != null
           ? DangerZone.decodeList(map['zones'])
           : const <DangerZone>[];
+      final letters = FutureLetter.decodeList(map['futureLetters']);
       return BackupPreview(
         eventCount: events.length,
         oldestEventDate: events.firstOrNull?.timestamp,
@@ -455,6 +549,13 @@ class BackupService {
         events: events,
         preferences: preferences,
         zones: zones,
+        letters: letters,
+        withdrawal: map['withdrawal'],
+        companion: map['companion'] is Map
+            ? CompanionState.fromJson(map['companion'])
+            : null,
+        hiddenDuplicates: hidden,
+        feedbackNotes: map['feedbackNotes'],
       );
     } on FormatException {
       rethrow;
@@ -540,7 +641,12 @@ class BackupService {
         throw FormatException('$key must be true or false.');
       }
     }
-    for (final key in ['feedbackSound', 'intensity', 'dashboardNoticeStyle']) {
+    for (final key in [
+      'feedbackSound',
+      'intensity',
+      'dashboardNoticeStyle',
+      'stretchedWidgetView',
+    ]) {
       final value = input[key];
       if (value != null && value is! String) {
         throw FormatException('$key must be text.');
@@ -564,6 +670,11 @@ class BackupService {
           (value) => value.name == dashboardNoticeStyle,
         )) {
       throw const FormatException('dashboardNoticeStyle is not supported.');
+    }
+    final stretched = input['stretchedWidgetView'];
+    if (stretched is String &&
+        !StretchedWidgetView.values.any((value) => value.name == stretched)) {
+      throw const FormatException('stretchedWidgetView is not supported.');
     }
 
     final reasons = stringList('reasons');
@@ -589,6 +700,7 @@ class BackupService {
       'feedbackSound',
       'intensity',
       'dashboardNoticeStyle',
+      'stretchedWidgetView',
     ]) {
       if (input.containsKey(key)) preferences[key] = input[key];
     }

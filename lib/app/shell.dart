@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import '../features/recovery/domain/use_check.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/services/app_feedback.dart';
@@ -9,8 +11,11 @@ import '../core/theme/no_lean_visuals.dart';
 import '../core/widgets/animated_background.dart';
 import '../features/app_lock/presentation/app_lock_banner.dart';
 import '../features/code_instead/presentation/code_instead_screen.dart';
+import '../features/letters/presentation/future_letters_screen.dart';
 import '../features/cravings/presentation/cravings_screen.dart';
 import '../features/cravings/presentation/craving_dialog.dart';
+import '../features/cravings/presentation/craving_wave_screen.dart';
+import '../features/zones/presentation/zones_screen.dart';
 import '../features/dashboard/presentation/dashboard_screen.dart';
 import '../features/emergency/presentation/emergency_screen.dart';
 import '../features/progress/presentation/milestone_celebration.dart';
@@ -29,8 +34,10 @@ import '../features/zones/application/zone_monitor.dart';
 import '../features/zones/domain/danger_zone.dart';
 import '../features/zones/domain/zone_alert_copy.dart';
 import '../features/zones/domain/zone_entry.dart';
+import '../features/zones/domain/zone_entry_recency.dart';
 import '../features/zones/presentation/zone_alert_screen.dart';
 import '../features/zones/services/location_service.dart';
+import '../features/zones/services/zone_test_trigger.dart';
 
 class Shell extends ConsumerStatefulWidget {
   const Shell({super.key});
@@ -46,11 +53,17 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
   bool _celebrating = false;
   final _pendingActions = <String>[];
   int _selectedTab = 0;
+  bool _waveOpen = false;
   StreamSubscription<String>? _notificationActionSubscription;
   StreamSubscription<String>? _widgetActionSubscription;
+  StreamSubscription<DangerZone>? _zoneTestSubscription;
   final _lockSession = AppLockSession();
   AppLockReason? _lastLockReason;
   bool _deferredRelapse = false;
+
+  /// (A) "Yes" while locked: the prefilled time survives the unlock.
+  DateTime? _deferredUseCheckAt;
+  bool _deferredLetter = false;
   Timer? _lockTicker;
   late final ZoneMonitor _zoneMonitor = ZoneMonitor(
     location: ref.read(locationServiceProvider),
@@ -67,6 +80,11 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
         .listen(_handleNotificationAction);
     _widgetActionSubscription = WidgetActionService.instance.actionStream
         .listen(_handleWidgetAction);
+    if (zoneTestTriggerEnabled()) {
+      _zoneTestSubscription = ZoneTestTrigger.instance.stream.listen(
+        (zone) => unawaited(_onZoneEntered(zone)),
+      );
+    }
     // Re-evaluate the risk-window wall while the app stays in the foreground.
     _lockTicker = Timer.periodic(const Duration(seconds: 20), (_) {
       if (!mounted) return;
@@ -103,16 +121,56 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _onZoneEntered(DangerZone zone) async {
+  /// Background entry: the notification tap opens the full-screen SOS with
+  /// the 10-minute timer, then schedules the follow-up check-ins (P0-3).
+  Future<void> _openZoneAlertFromNotification() async {
+    if (!mounted || _zoneAlertOpen) return;
+    final recovery = ref.read(recoveryProvider);
+    // Only an entry from the last 30 min counts; older ones are history.
+    final entry = recentZoneEntry(recovery.events, DateTime.now());
+    final zoneId = entry?.metadata['zoneId'];
+    final zone = recovery.zones.where((z) => z.id == zoneId).firstOrNull;
+    if (zone != null) {
+      await _onZoneEntered(zone, record: false);
+      return;
+    }
+    _zoneAlertOpen = true;
+    try {
+      final choice = await ZoneAlertScreen.show(
+        context,
+        const ZoneAlertCopy(
+          title: 'DANGER ZONE',
+          body:
+              'You\'re near a place you marked. Turn around now, or open SOS before you decide anything.',
+        ),
+      );
+      unawaited(
+        NotificationService.instance
+            .scheduleZoneFollowUps(
+              enteredAt: entry?.timestamp ?? DateTime.now(),
+              zoneName: 'the zone',
+            )
+            .catchError((Object _) => 0),
+      );
+      if (!mounted) return;
+      if (choice == ZoneAlertChoice.sos) await _openSos();
+    } finally {
+      _zoneAlertOpen = false;
+    }
+  }
+
+  Future<void> _onZoneEntered(DangerZone zone, {bool record = true}) async {
     if (!mounted || _zoneAlertOpen) return;
     _zoneAlertOpen = true;
     try {
       final recovery = ref.read(recoveryProvider);
-      unawaited(
-        recovery
-            .recordZoneEntry(ZoneEntry.of(zone, DateTime.now(), 'app'))
-            .catchError((Object _) => false),
-      );
+      if (record) {
+        unawaited(
+          recovery
+              .recordZoneEntry(ZoneEntry.of(zone, DateTime.now(), 'app'))
+              .catchError((Object _) => false),
+        );
+      }
       AppFeedback.tap(strength: AppFeedbackStrength.strong);
       final choice = await ZoneAlertScreen.show(
         context,
@@ -123,11 +181,21 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
           riskWindow: recovery.riskWindow,
         ),
       );
+      unawaited(
+        NotificationService.instance
+            .scheduleZoneFollowUps(
+              enteredAt: DateTime.now(),
+              zoneName: zone.name,
+            )
+            .catchError((Object _) => 0),
+      );
       if (!mounted) return;
       if (choice == ZoneAlertChoice.sos) {
         await _openSos();
       } else if (choice == ZoneAlertChoice.craving) {
         await showCravingDialog(context, ref);
+      } else if (choice == ZoneAlertChoice.exit) {
+        unawaited(recovery.queueUseCheck(UseCheckTrigger.zoneExit));
       }
     } finally {
       _zoneAlertOpen = false;
@@ -141,6 +209,7 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
     unawaited(_zoneMonitor.stop());
     _notificationActionSubscription?.cancel();
     _widgetActionSubscription?.cancel();
+    _zoneTestSubscription?.cancel();
     super.dispose();
   }
 
@@ -216,9 +285,25 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
     _lockSession.onUnlocked();
     setState(() {});
     _maybeCelebrate();
-    if (_deferredRelapse) {
+    final useCheckAt = _deferredUseCheckAt;
+    if (useCheckAt != null) {
+      _deferredUseCheckAt = null;
+      _deferredRelapse = false;
+      unawaited(
+        showRelapseLogSheet(
+          context,
+          source: 'use_check',
+          initialOccurredAt: useCheckAt,
+        ),
+      );
+    } else if (_deferredRelapse) {
       _deferredRelapse = false;
       _pendingActions.add('relapse');
+      unawaited(_drainActions());
+    }
+    if (_deferredLetter) {
+      _deferredLetter = false;
+      _pendingActions.add('letter');
       unawaited(_drainActions());
     }
   }
@@ -264,6 +349,34 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
       _openCodeInstead('widget');
       return;
     }
+    if (action == 'wave') {
+      if (_waveOpen) return;
+      _waveOpen = true;
+      CravingWaveScreen.open(
+        context,
+        source: 'widget',
+      ).whenComplete(() => _waveOpen = false);
+      return;
+    }
+    if (action == 'letter') {
+      if (_resolveLock() != null) {
+        // The note never shows over the lock; it opens after unlocking.
+        _deferredLetter = true;
+        AppNotice.show(context, 'Unlock to open your note.');
+        return;
+      }
+      FutureLettersScreen.open(context);
+      return;
+    }
+    if (action == 'map' || action == 'locate') {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ZonesScreen(autoLocate: action == 'locate'),
+        ),
+      );
+      return;
+    }
     // Repeated taps while the same sheet is open do not stack duplicate forms.
     if (_handlingAction && action != 'sos') return;
     _pendingActions.add(action);
@@ -285,7 +398,7 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
         } else if (action == 'craving') {
           setState(() => _selectedTab = 1);
           await showCravingDialog(context, ref);
-        } else if (action == 'relapse') {
+        } else if (action == 'relapse' || action == 'used') {
           if (_resolveLock() != null) {
             // Logging stays reachable: it opens right after unlocking.
             _deferredRelapse = true;
@@ -295,7 +408,11 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
             );
             continue;
           }
-          await showRelapseLogSheet(context, source: 'widget');
+          // P0-5: widget and notification "I used" is one tap, no form.
+          await quickLogUsed(
+            context,
+            source: action == 'used' ? 'notification' : 'widget',
+          );
         }
       }
     } finally {
@@ -309,8 +426,20 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
       _handleWidgetAction('sos');
     } else if (actionId == 'action_crave') {
       _handleWidgetAction('craving');
+    } else if (actionId == 'action_locate') {
+      _handleWidgetAction('locate');
+    } else if (actionId == 'action_zone_open') {
+      unawaited(_openZoneAlertFromNotification());
     } else if (actionId == 'action_code') {
       _openCodeInstead('notification');
+    } else if (actionId == 'action_used') {
+      _handleWidgetAction('used');
+    } else if (actionId == 'action_use_yes' ||
+        actionId == 'action_use_no' ||
+        actionId == 'action_use_later') {
+      unawaited(_answerUseCheck(actionId));
+    } else if (actionId == NotificationService.useCheckOpenAction) {
+      unawaited(_openUseCheckPrompt());
     } else if (actionId == 'action_safe') {
       unawaited(_checkIn());
     } else if (actionId == 'action_recheck') {
@@ -320,6 +449,72 @@ class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
       } else {
         AppNotice.show(context, 'NO CRAVING WAITING FOR A RECHECK.');
       }
+    }
+  }
+
+  /// (A) YES opens the past-relapse logger prefilled with the trigger time;
+  /// NO counts as a safe check-in; LATER asks again in 30 minutes.
+  /// Body tap on the "Did you use?" notification: ask in the app.
+  Future<void> _openUseCheckPrompt() async {
+    final check = await NotificationService.instance.peekPendingUseCheck();
+    if (!mounted) return;
+    final answer = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const ValueKey('use-check-prompt'),
+        title: const Text('Did you use?'),
+        content: Text(
+          '${check?.trigger.body ?? ''} Either answer is OK.'.trim(),
+        ),
+        actions: [
+          TextButton(
+            key: const ValueKey('use-check-later'),
+            onPressed: () => Navigator.pop(ctx, 'action_use_later'),
+            child: const Text('LATER'),
+          ),
+          TextButton(
+            key: const ValueKey('use-check-no'),
+            onPressed: () => Navigator.pop(ctx, 'action_use_no'),
+            child: const Text('NO'),
+          ),
+          TextButton(
+            key: const ValueKey('use-check-yes'),
+            onPressed: () => Navigator.pop(ctx, 'action_use_yes'),
+            child: const Text('YES'),
+          ),
+        ],
+      ),
+    );
+    if (answer != null && mounted) await _answerUseCheck(answer);
+  }
+
+  Future<void> _answerUseCheck(String actionId) async {
+    final service = NotificationService.instance;
+    final check = await service.takePendingUseCheck();
+    if (!mounted) return;
+    final now = DateTime.now();
+    if (actionId == 'action_use_later') {
+      if (check != null) {
+        await service.scheduleUseCheck(check, at: now.add(useCheckSnooze));
+      }
+      if (mounted) AppNotice.show(context, 'OK. I\'LL ASK AGAIN IN 30 MIN.');
+    } else if (actionId == 'action_use_no') {
+      await _checkIn();
+    } else {
+      final prefill = check == null ? now : useCheckPrefill(check, now);
+      if (_resolveLock() != null) {
+        _deferredUseCheckAt = prefill;
+        AppNotice.show(
+          context,
+          'Unlock to log it. Thank you for being honest.',
+        );
+        return;
+      }
+      await showRelapseLogSheet(
+        context,
+        source: 'use_check',
+        initialOccurredAt: prefill,
+      );
     }
   }
 

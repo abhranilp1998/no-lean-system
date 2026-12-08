@@ -1,3 +1,6 @@
+import '../../app_lock/presentation/app_lock_banner.dart';
+import '../../companion/presentation/companion_hub_screen.dart';
+import '../../companion/presentation/struggling_screen.dart';
 import '../../settings/presentation/settings_dialogs.dart';
 import '../../code_instead/presentation/code_instead_screen.dart';
 import '../../../core/layout/tab_layout.dart';
@@ -6,6 +9,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
+
+import '../../recovery/presentation/relapse_log_sheet.dart';
+import '../../tell/presentation/tell_me_anything_card.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/formatters.dart';
@@ -21,6 +27,7 @@ import '../../cravings/presentation/craving_dialog.dart';
 import '../../emergency/presentation/emergency_screen.dart';
 import '../../recovery/application/recovery_provider.dart';
 import 'dashboard_dialogs.dart';
+import '../../withdrawal/presentation/withdrawal_guide_screen.dart';
 import '../../recovery/presentation/relapse_cooldown_screen.dart';
 import 'widgets/animated_counter.dart';
 import 'widgets/dashboard_notice_center.dart';
@@ -60,7 +67,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       child: TabListView(
         children: [
           const BrandHeader(),
-          const SizedBox(height: 22),
+          const SizedBox(height: 14),
+          const ShieldStatusPill(),
+          const SizedBox(height: 18),
           if (recovery.isRiskWindow)
             RiskWindowBanner(
               windowLabel: recovery.riskWindow.label,
@@ -138,6 +147,28 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               recovery.relapseCooldownUntil != null)
             const SizedBox(height: 14),
           const CravingRecheckCard(),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const ValueKey('dashboard-used-now'),
+                  onPressed: () => quickLogUsed(context, source: 'home'),
+                  icon: const Icon(Icons.touch_app_outlined),
+                  label: const Text('I USED · 1 TAP'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton.icon(
+                  key: const ValueKey('dashboard-log-past'),
+                  onPressed: () => showRelapseDialog(context, ref),
+                  icon: const Icon(Icons.history),
+                  label: const Text('LOG A PAST ONE'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
           GlowButton(
             label: 'I WILL NOT BUY LEAN TODAY',
             icon: Icons.lock_outline,
@@ -211,6 +242,14 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           const SizedBox(height: 22),
           Text('FAST INTERRUPTS', style: eyebrowStyle.copyWith(color: muted)),
           const SizedBox(height: 10),
+          ActionTile(
+            icon: Icons.favorite,
+            title: "I'M STRUGGLING",
+            subtitle: 'Right-now help, ideas and your people',
+            color: magenta,
+            onTap: () => StrugglingScreen.open(context),
+          ),
+          const SizedBox(height: 10),
           Row(
             children: [
               Expanded(
@@ -243,6 +282,22 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             subtitle: 'A small task beats a big spiral',
             color: purple,
             onTap: () => CodeInsteadScreen.open(context, source: 'dashboard'),
+          ),
+          const SizedBox(height: 10),
+          ActionTile(
+            icon: Icons.healing,
+            title: 'WITHDRAWAL GUIDE',
+            subtitle: 'Where you are now + symptom check-in',
+            color: cyan,
+            onTap: () => WithdrawalGuideScreen.open(context),
+          ),
+          const SizedBox(height: 10),
+          ActionTile(
+            icon: Icons.handshake_outlined,
+            title: 'COMPANION',
+            subtitle: 'Messages, milestones, letters, slip plan',
+            color: toxic,
+            onTap: () => CompanionHubScreen.open(context),
           ),
           const SizedBox(height: 22),
           SectionHeader(
@@ -292,6 +347,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               ],
             ),
           ),
+          const SizedBox(height: 14),
+          const TellMeAnythingCard(),
         ],
       ),
     );

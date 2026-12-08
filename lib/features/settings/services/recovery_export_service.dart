@@ -8,6 +8,8 @@ import '../../recovery/presentation/backup_preview_sheet.dart';
 import '../../recovery/presentation/relapse_auth_dialog.dart';
 import '../../recovery/services/backup_service.dart';
 import '../../recovery/services/android_document_export.dart';
+import '../../recovery/services/feedback_notes_backup.dart';
+import '../../withdrawal/data/symptom_checkin_store.dart';
 
 /// Saves a JSON backup. Cancelling the Save screen shows nothing: no error
 /// and no false "ready" notice.
@@ -21,6 +23,11 @@ Future<void> exportRecoveryData(
       recovery.events,
       preferences: recovery.portablePreferences,
       zones: recovery.zones,
+      letters: recovery.futureLetters,
+      withdrawal: await _withdrawalSection(),
+      companion: recovery.companion,
+      hiddenDuplicates: recovery.hiddenDuplicates,
+      feedbackNotes: await exportFeedbackNotes(),
     );
     if (saved && context.mounted) {
       AppNotice.show(
@@ -41,6 +48,14 @@ Future<void> exportRecoveryData(
         type: AppNoticeType.error,
       );
     }
+  }
+}
+
+Future<Map<String, Object>?> _withdrawalSection() async {
+  try {
+    return await SymptomCheckInStore().exportSection();
+  } catch (_) {
+    return null;
   }
 }
 
@@ -88,6 +103,9 @@ Future<void> importRecoveryData(BuildContext context, WidgetRef ref) async {
       var result = await recovery.mergeImportedEvents(
         preview.events,
         importedZones: preview.zones,
+        importedLetters: preview.letters,
+        importedCompanion: preview.companion,
+        importedHidden: preview.hiddenDuplicates,
         preferences: preview.preferences,
         restorePreferences: choice.restorePreferences,
       );
@@ -101,6 +119,9 @@ Future<void> importRecoveryData(BuildContext context, WidgetRef ref) async {
         result = await recovery.mergeImportedEvents(
           preview.events,
           importedZones: preview.zones,
+          importedLetters: preview.letters,
+          importedCompanion: preview.companion,
+          importedHidden: preview.hiddenDuplicates,
           preferences: preview.preferences,
           restorePreferences: choice.restorePreferences,
           pin: pin,
@@ -118,6 +139,12 @@ Future<void> importRecoveryData(BuildContext context, WidgetRef ref) async {
           );
         }
         return;
+      }
+      try {
+        await SymptomCheckInStore().importSection(preview.withdrawal);
+        await importFeedbackNotes(preview.feedbackNotes);
+      } catch (_) {
+        // Check-ins are optional; events already merged.
       }
       if (context.mounted) {
         AppNotice.show(

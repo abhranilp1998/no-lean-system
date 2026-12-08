@@ -45,9 +45,15 @@ class AppLockStatus {
     this.overlay = false,
     this.serviceRunning = false,
     this.notifications = true,
+    this.heartbeatAt,
+    this.stopReason,
   });
 
   const AppLockStatus.unsupported() : this(supported: false);
+
+  /// A heartbeat older than this means the lock is not enforcing (mirrors
+  /// `AppLockHealth.STALE_AFTER_MS`).
+  static const staleAfter = Duration(minutes: 2);
 
   final bool supported;
 
@@ -62,6 +68,18 @@ class AppLockStatus {
 
   /// Notifications allowed (the fallback block prompt needs them).
   final bool notifications;
+
+  /// Last time the lock service polled (plan P0-1). Null on older builds.
+  final DateTime? heartbeatAt;
+
+  /// Why the service last stopped itself while armed, e.g. `usage_access`.
+  final String? stopReason;
+
+  /// The service says it runs but has not polled recently.
+  bool heartbeatStale(DateTime now) {
+    final at = heartbeatAt;
+    return at != null && now.difference(at) > staleAfter;
+  }
 
   AppLockAvailability get availability => !supported
       ? AppLockAvailability.notImplemented
@@ -79,6 +97,14 @@ class AppLockStatus {
       overlay: flag('overlay'),
       serviceRunning: flag('serviceRunning'),
       notifications: flag('notifications', true),
+      heartbeatAt: switch (raw['heartbeatAt']) {
+        final int ms when ms > 0 => DateTime.fromMillisecondsSinceEpoch(ms),
+        _ => null,
+      },
+      stopReason: switch (raw['stopReason']) {
+        final String reason when reason.isNotEmpty => reason,
+        _ => null,
+      },
     );
   }
 
@@ -89,7 +115,9 @@ class AppLockStatus {
       other.usageAccess == usageAccess &&
       other.overlay == overlay &&
       other.serviceRunning == serviceRunning &&
-      other.notifications == notifications;
+      other.notifications == notifications &&
+      other.heartbeatAt == heartbeatAt &&
+      other.stopReason == stopReason;
 
   @override
   int get hashCode => Object.hash(
@@ -98,6 +126,8 @@ class AppLockStatus {
     overlay,
     serviceRunning,
     notifications,
+    heartbeatAt,
+    stopReason,
   );
 }
 
@@ -165,6 +195,10 @@ class AppLockResult {
 /// Platform boundary for locking specific apps. Everything above it
 /// (policy, exit plan, settings, UI) is built and tested without native code.
 abstract interface class AppLockGateway {
+  /// Whether this platform has an enforcement implementation. This is distinct
+  /// from temporary native permission, service or channel failure on Android.
+  bool get isSupportedPlatform;
+
   Future<AppLockAvailability> availability();
 
   Future<AppLockStatus> status();
@@ -201,6 +235,9 @@ abstract interface class AppLockGateway {
 /// Non-Android platforms and tests: nothing is ever blocked.
 class UnsupportedAppLockGateway implements AppLockGateway {
   const UnsupportedAppLockGateway();
+
+  @override
+  bool get isSupportedPlatform => false;
 
   @override
   Future<AppLockAvailability> availability() async =>
@@ -246,6 +283,9 @@ class UnsupportedAppLockGateway implements AppLockGateway {
 /// Android gateway over `no_lean/app_lock`. Any channel failure degrades to
 /// "nothing blocked", never to a stuck lock.
 class MethodChannelAppLockGateway implements AppLockGateway {
+  @override
+  bool get isSupportedPlatform => true;
+
   MethodChannelAppLockGateway({MethodChannel? channel})
     : _channel = channel ?? const MethodChannel('no_lean/app_lock') {
     _channel.setMethodCallHandler((call) async {

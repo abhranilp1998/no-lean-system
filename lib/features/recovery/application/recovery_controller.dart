@@ -5,9 +5,12 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../companion/domain/companion_state.dart';
 import '../../../core/services/feedback_preferences.dart';
 import '../../../core/utils/formatters.dart';
 import '../../dashboard/domain/dashboard_notice_style.dart';
+import '../domain/double_tap.dart';
+import '../domain/relapse_cooldown.dart';
 import '../domain/craving_entry.dart';
 import '../domain/dose_units.dart';
 import '../domain/quantity_upgrade.dart';
@@ -17,7 +20,10 @@ import '../domain/effect_intensity.dart';
 import '../domain/event_derived_state.dart';
 import '../domain/recovery_event.dart';
 import '../domain/relapse_log_entry.dart';
+import '../domain/data_fixes_v12.dart';
+import '../domain/double_tap.dart' as double_tap;
 import '../domain/milestones.dart';
+import '../domain/use_check.dart';
 import '../domain/notification_policy.dart';
 import '../domain/risk_alert_plan.dart';
 import '../domain/risk_window.dart';
@@ -27,6 +33,9 @@ import '../services/notification_service.dart';
 import '../services/relapse_lock_service.dart';
 import '../../app_lock/domain/exit_plan.dart';
 import '../../app_lock/domain/locked_app.dart';
+import '../../letters/domain/future_letter.dart';
+import '../../widgets/domain/fullscreen_widgets.dart';
+import '../../widgets/services/fullscreen_widget_sync.dart';
 import '../../zones/domain/danger_zone.dart';
 import '../../zones/domain/zone_entry.dart';
 import '../../zones/services/geofence_gateway.dart';
@@ -82,7 +91,13 @@ class RecoveryController extends ChangeNotifier {
     ZoneEntryInbox? zoneInbox,
     Future<bool> Function(DateTime at)? scheduleCravingCheck,
     Future<void> Function()? cancelCravingCheck,
-  }) : _scheduleCravingCheck =
+    Future<bool> Function(UseCheck check)? scheduleUseCheck,
+    Future<void> Function()? cancelUseCheck,
+  }) : _scheduleUseCheck =
+           scheduleUseCheck ?? NotificationService.instance.scheduleUseCheck,
+       _cancelUseCheck =
+           cancelUseCheck ?? NotificationService.instance.cancelUseCheck,
+       _scheduleCravingCheck =
            scheduleCravingCheck ??
            ((at) => NotificationService.instance.scheduleCravingCheck(at: at)),
        _cancelCravingCheck =
@@ -104,9 +119,35 @@ class RecoveryController extends ChangeNotifier {
   /// converts free-text quantities that parse exactly (text is kept).
   /// v13 adds `appLockPolicy` (locking other apps) and `appUnlock` events.
   /// Older states load with the lock off.
-  static const stateVersion = 13;
+  /// v14 adds `futureLetters` (notes to self). Older states load with none.
+  /// v15 adds `stretchedWidgetView` (what a big NO LEAN widget shows).
+  /// Older states load with `auto`.
+  /// v16 adds `companion` (substances, triggers, reach-out texts, message
+  /// history, slip notes). v13–v15 snapshots load with defaults.
+  /// v17: (C) data fixes (see data_fixes_v12.dart), applied once on read.
+  static const stateVersion = 17;
 
   final Future<bool> Function(DateTime at) _scheduleCravingCheck;
+  final Future<bool> Function(UseCheck check) _scheduleUseCheck;
+  final Future<void> Function() _cancelUseCheck;
+
+  /// The question is answered: a relapse was logged or SOS ended with an
+  /// outcome, so the pending "Did you use?" (id 740) must not fire.
+  Future<void> cancelUseCheck() async {
+    try {
+      await _cancelUseCheck();
+    } catch (_) {}
+  }
+
+  /// (A) Queues the "Did you use?" follow-up. Never blocks local history.
+  Future<void> queueUseCheck(UseCheckTrigger trigger, {DateTime? at}) async {
+    try {
+      await _scheduleUseCheck(
+        UseCheck(trigger: trigger, triggeredAt: at ?? _now()),
+      );
+    } catch (_) {}
+  }
+
   final Future<void> Function() _cancelCravingCheck;
 
   final ZoneEntryInbox _zoneInbox;
@@ -136,6 +177,10 @@ class RecoveryController extends ChangeNotifier {
   }
 
   List<RecoveryEvent> events = [];
+
+  /// (C) Double-tap copies hidden by the v12 fixes. Never deleted: kept in
+  /// state and in backups, each marked `duplicateOf` the kept event.
+  List<RecoveryEvent> hiddenDuplicates = [];
   DateTime? relapseCooldownUntil;
   String? relapseCooldownEventId;
   int cooldownMinutes = 15;
@@ -178,6 +223,10 @@ class RecoveryController extends ChangeNotifier {
   /// User-defined danger zones (state v9+).
   List<DangerZone> zones = [];
 
+  /// Notes to self (state v14+). Shown only inside the app, behind the PIN.
+  List<FutureLetter> futureLetters = [];
+  CompanionState companion = const CompanionState();
+
   /// In-app distance checks while NO LEAN is open (opt-in).
   bool zoneMonitoring = false;
 
@@ -211,6 +260,9 @@ class RecoveryController extends ChangeNotifier {
   bool backgroundGeofencing = false;
   EffectIntensity intensity = EffectIntensity.standard;
   DashboardNoticeStyle dashboardNoticeStyle = DashboardNoticeStyle.edgeRail;
+
+  /// What a stretched NO LEAN widget shows (state v15+). Default: auto.
+  StretchedWidgetView stretchedWidgetView = StretchedWidgetView.auto;
   bool isLoaded = false;
 
   void _recomputeDerivedState() {
@@ -337,13 +389,22 @@ class RecoveryController extends ChangeNotifier {
       if (stored != null && version is int && version < 12) {
         events = upgradeQuantityText(events);
       }
+      hiddenDuplicates = _decodeHidden(map['hiddenDuplicates']);
+      if (stored != null && version is int && version < 17) {
+        final fixed = applyDataFixesV12(events, bottleMl: bottleMl);
+        events = fixed.events;
+        hiddenDuplicates = _mergeHidden(hiddenDuplicates, fixed.hidden);
+      }
       zones = DangerZone.decodeList(map['zones']);
+      futureLetters = _decodeLetters(map['futureLetters']);
+      companion = CompanionState.fromJson(map['companion']);
       relapseCooldownUntil = DateTime.tryParse(
         map['relapseCooldownUntil']?.toString() ?? '',
       );
       relapseCooldownEventId = map['relapseCooldownEventId'] is String
           ? map['relapseCooldownEventId'] as String
           : null;
+      final staleCooldownFixed = _reconcileCooldown();
       lastOpenedAt = DateTime.tryParse(map['lastOpenedAt']?.toString() ?? '');
       _ensureBaselineEvent();
       _sortAndRecompute();
@@ -355,7 +416,10 @@ class RecoveryController extends ChangeNotifier {
                   const Duration(hours: 6)
           ? previousVisit
           : null;
-      if (version != stateVersion) await _store.write(jsonEncode(_snapshot()));
+      // One write covers both a migration and a stale-cooldown fix.
+      if (version != stateVersion || staleCooldownFixed) {
+        await _store.write(jsonEncode(_snapshot()));
+      }
       isLoaded = true;
       loadStatus = RecoveryLoadStatus.ready;
       _notify();
@@ -511,6 +575,10 @@ class RecoveryController extends ChangeNotifier {
       (v) => v.name == map['intensity'],
       orElse: () => intensity,
     );
+    stretchedWidgetView = StretchedWidgetView.fromName(
+      map['stretchedWidgetView'],
+      fallback: stretchedWidgetView,
+    );
     dashboardNoticeStyle = DashboardNoticeStyle.values.firstWhere(
       (value) => value.name == map['dashboardNoticeStyle'],
       orElse: () => dashboardNoticeStyle,
@@ -580,11 +648,33 @@ class RecoveryController extends ChangeNotifier {
     userMessages: reminderMessages,
   );
 
+  static List<RecoveryEvent> _decodeHidden(Object? raw) {
+    if (raw is! List) return [];
+    final out = <RecoveryEvent>[];
+    for (final e in raw) {
+      try {
+        if (e is Map) {
+          out.add(RecoveryEvent.fromJson(Map<String, dynamic>.from(e)));
+        }
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  static List<RecoveryEvent> _mergeHidden(
+    List<RecoveryEvent> current,
+    Iterable<RecoveryEvent> extra,
+  ) {
+    final ids = current.map((e) => e.id).toSet();
+    return [...current, ...extra.where((e) => ids.add(e.id))];
+  }
+
   Map<String, dynamic> _snapshot() => {
     ..._extraState,
     'stateVersion': stateVersion,
     'lastOpenedAt': lastOpenedAt?.toIso8601String(),
     'events': events.map((e) => e.toJson()).toList(),
+    'hiddenDuplicates': hiddenDuplicates.map((e) => e.toJson()).toList(),
     'relapseCooldownUntil': relapseCooldownUntil?.toIso8601String(),
     'relapseCooldownEventId': relapseCooldownEventId,
     'cooldownMinutes': cooldownMinutes,
@@ -607,6 +697,8 @@ class RecoveryController extends ChangeNotifier {
     'riskWindowLock': riskWindowLock,
     'appLockPending': appLockPending,
     'zones': zones.map((zone) => zone.toJson()).toList(),
+    'futureLetters': futureLetters.map((l) => l.toJson()).toList(),
+    'companion': companion.toJson(),
     'zoneMonitoring': zoneMonitoring,
     'streetTiles': streetTiles,
     'positionNotification': positionNotification,
@@ -617,6 +709,7 @@ class RecoveryController extends ChangeNotifier {
     'backgroundGeofencing': backgroundGeofencing,
     'intensity': intensity.name,
     'dashboardNoticeStyle': dashboardNoticeStyle.name,
+    'stretchedWidgetView': stretchedWidgetView.name,
   };
 
   void _restoreSnapshot(Map<String, dynamic> map) {
@@ -624,10 +717,15 @@ class RecoveryController extends ChangeNotifier {
     events = _decodeCurrentEvents(map['events']);
     _restoreSettings(map);
     zones = DangerZone.decodeList(map['zones']);
+    futureLetters = _decodeLetters(map['futureLetters']);
+    companion = CompanionState.fromJson(map['companion']);
     relapseCooldownUntil = DateTime.tryParse(
       map['relapseCooldownUntil']?.toString() ?? '',
     );
-    relapseCooldownEventId = map['relapseCooldownEventId'] as String?;
+    relapseCooldownEventId = map['relapseCooldownEventId'] is String
+        ? map['relapseCooldownEventId'] as String
+        : null;
+    _reconcileCooldown();
     lastOpenedAt = DateTime.tryParse(map['lastOpenedAt']?.toString() ?? '');
     _sortAndRecompute();
   }
@@ -729,7 +827,15 @@ class RecoveryController extends ChangeNotifier {
         now: _now(),
       );
       if (due.isEmpty) return null;
+      final resetRecordedAt = _latestResetRecordedAt();
+      int? celebrate;
       for (final milestone in due) {
+        final backfilled = milestoneIsBackfilled(
+          milestone: milestone,
+          lastDose: lastDose,
+          resetRecordedAt: resetRecordedAt,
+        );
+        if (!backfilled) celebrate = milestone.days;
         events.add(
           RecoveryEvent.create(
             type: RecoveryEventType.milestone,
@@ -738,18 +844,90 @@ class RecoveryController extends ChangeNotifier {
               'days': milestone.days,
               'label': milestone.label,
               'source': 'auto',
+              if (backfilled) 'backfilled': true,
             },
           ),
         );
       }
       _sortAndRecompute();
-      return due.last.days;
+      return celebrate;
     });
     if (reached != null) {
       pendingCelebration = reached;
       _notify();
     }
     return reached;
+  }
+
+  /// Drops an expired or orphaned cooldown (plan P0-4).
+  /// Returns true when the stored cooldown changed.
+  bool _reconcileCooldown([DateTime? now]) {
+    final before = (relapseCooldownUntil, relapseCooldownEventId);
+    final state = reconcileCooldown(
+      until: relapseCooldownUntil,
+      eventId: relapseCooldownEventId,
+      events: events,
+      now: now ?? DateTime.now(),
+    );
+    relapseCooldownUntil = state.until;
+    relapseCooldownEventId = state.eventId;
+    return before != (relapseCooldownUntil, relapseCooldownEventId);
+  }
+
+  /// When the reset that started the current streak was written down. A
+  /// relapse logged "3 h ago" was recorded now, not 3 h ago. The current
+  /// streak starts at the latest reset by *occurred* time, whatever order
+  /// the resets were saved in; old entries without `recordedAt` count as
+  /// recorded when they occurred.
+  DateTime? _latestResetRecordedAt() {
+    RecoveryEvent? latest;
+    for (final e in events) {
+      if (!resetsLeanCleanTimer(e)) continue;
+      if (latest == null || !e.timestamp.isBefore(latest.timestamp)) {
+        latest = e;
+      }
+    }
+    if (latest == null) return null;
+    return recordedAtOf(latest) ?? latest.timestamp;
+  }
+
+  /// P0-5 one-tap "Used": logs a relapse at now. A second tap inside
+  /// [doubleTapWindow] is a double-tap, not a second use, and is ignored
+  /// (same rule as the v12 data fix, see double_tap.dart).
+  bool _quickUseInFlight = false;
+
+  Future<ProtectedActionResult> quickLogUsed({
+    String source = 'one_tap',
+    String? pin,
+    bool tryBiometrics = true,
+  }) async {
+    final now = DateTime.now();
+    final candidate = RecoveryEvent.create(
+      type: RecoveryEventType.relapse,
+      timestamp: now,
+      metadata: {'recordedAt': now.toIso8601String(), 'quick': true},
+    );
+    final duplicate =
+        _quickUseInFlight ||
+        events.any(
+          (e) =>
+              e.type == RecoveryEventType.relapse &&
+              e.metadata['quick'] == true &&
+              isDoubleTap(e, candidate),
+        );
+    if (duplicate) return ProtectedActionResult.completed;
+    _quickUseInFlight = true;
+    try {
+      return await recordRelapse(
+        pin: pin,
+        tryBiometrics: tryBiometrics,
+        occurredAt: [now],
+        source: source,
+        extraMetadata: const {'quick': true},
+      );
+    } finally {
+      _quickUseInFlight = false;
+    }
   }
 
   void consumeCelebration() {
@@ -844,6 +1022,9 @@ class RecoveryController extends ChangeNotifier {
   Future<ProtectedActionResult> mergeImportedEvents(
     List<RecoveryEvent> importedEvents, {
     List<DangerZone> importedZones = const [],
+    List<FutureLetter> importedLetters = const [],
+    List<RecoveryEvent> importedHidden = const [],
+    CompanionState? importedCompanion,
     Map<String, dynamic>? preferences,
     bool restorePreferences = false,
     String? pin,
@@ -855,10 +1036,17 @@ class RecoveryController extends ChangeNotifier {
       tryBiometrics: tryBiometrics,
     );
     if (authorization != ProtectedActionResult.completed) return authorization;
-    final existingIds = events.map((e) => e.id).toSet();
+    final existingIds = {
+      ...events.map((e) => e.id),
+      ...hiddenDuplicates.map((e) => e.id),
+    };
     for (final event in importedEvents) {
       if (existingIds.add(event.id)) events.add(event);
     }
+    hiddenDuplicates = _mergeHidden(
+      hiddenDuplicates,
+      importedHidden.where((e) => !events.any((v) => v.id == e.id)),
+    );
     final zoneIds = zones.map((zone) => zone.id).toSet();
     final newZones = importedZones
         .where((zone) => zoneIds.add(zone.id))
@@ -869,7 +1057,19 @@ class RecoveryController extends ChangeNotifier {
       );
     }
     zones = [...zones, ...newZones];
+    final letterIds = futureLetters.map((l) => l.id).toSet();
+    final newLetters = importedLetters
+        .where((l) => letterIds.add(l.id))
+        .toList();
+    if (futureLetters.length + newLetters.length > FutureLetter.maxLetters) {
+      throw StateError('This backup would exceed 100 notes.');
+    }
+    futureLetters = [...futureLetters, ...newLetters];
+    if (importedCompanion != null) {
+      companion = companion.mergeImported(importedCompanion);
+    }
     if (restorePreferences && preferences != null) {
+      final previousWindow = riskWindow;
       _restoreSettings(
         Map<String, dynamic>.from(preferences)
           ..remove('requirePinAfterRelapse')
@@ -889,6 +1089,23 @@ class RecoveryController extends ChangeNotifier {
           ..remove('insightPreferences')
           ..remove('pin'),
       );
+      if (riskWindow.startMinutes != previousWindow.startMinutes ||
+          riskWindow.endMinutes != previousWindow.endMinutes) {
+        // Same audit trail as a manual edit, so imports can't move the
+        // window silently.
+        events.add(
+          RecoveryEvent.create(
+            type: RecoveryEventType.settingsChange,
+            timestamp: _now(),
+            metadata: {
+              'setting': 'riskWindow',
+              'from': previousWindow.label,
+              'newValue': riskWindow.label,
+              'source': 'import',
+            },
+          ),
+        );
+      }
     }
     _ensureBaselineEvent();
     _sortAndRecompute();
@@ -913,6 +1130,7 @@ class RecoveryController extends ChangeNotifier {
     'feedbackSound': feedbackSound.name,
     'intensity': intensity.name,
     'dashboardNoticeStyle': dashboardNoticeStyle.name,
+    'stretchedWidgetView': stretchedWidgetView.name,
   };
 
   Future<void> pledge() async {
@@ -927,6 +1145,11 @@ class RecoveryController extends ChangeNotifier {
       timestamp: entry.createdAt,
       metadata: entry.toJson()..remove('id'),
     );
+    // (C) A double-tap on SAVE is one craving, not two (shared rule).
+    final twin = events.reversed
+        .where((e) => double_tap.isDoubleTap(e, event))
+        .firstOrNull;
+    if (twin != null) return twin.id;
     await appendEvent(event);
     final due = event.timestamp.add(cravingCheckDelay);
     if (due.isAfter(_now())) {
@@ -936,6 +1159,7 @@ class RecoveryController extends ChangeNotifier {
         /* Notifications never block local history. */
       }
     }
+    unawaited(queueUseCheck(UseCheckTrigger.craving, at: event.timestamp));
     return event.id;
   }
 
@@ -999,6 +1223,31 @@ class RecoveryController extends ChangeNotifier {
     List<RelapseLogEntry>? entries,
     String? operationId,
     String source = 'app',
+    Map<String, dynamic> extraMetadata = const {},
+  }) async {
+    final result = await _recordRelapse(
+      pin: pin,
+      tryBiometrics: tryBiometrics,
+      occurredAt: occurredAt,
+      entries: entries,
+      operationId: operationId,
+      source: source,
+      extraMetadata: extraMetadata,
+    );
+    if (result == ProtectedActionResult.completed) {
+      unawaited(cancelUseCheck());
+    }
+    return result;
+  }
+
+  Future<ProtectedActionResult> _recordRelapse({
+    String? pin,
+    bool tryBiometrics = true,
+    List<DateTime>? occurredAt,
+    List<RelapseLogEntry>? entries,
+    String? operationId,
+    String source = 'app',
+    Map<String, dynamic> extraMetadata = const {},
   }) {
     if (occurredAt != null && entries != null) {
       throw ArgumentError('Use occurredAt or entries, not both.');
@@ -1050,17 +1299,17 @@ class RecoveryController extends ChangeNotifier {
       for (var index = 0; index < times.length; index++) {
         final at = times[index];
         final richEntry = richEntries?[index];
+        final entryResetsLean = richEntry == null
+            ? true
+            : richEntry.effectiveType != RelapseType.benzo;
         final resets =
             events
                 .where(
-                  (e) =>
-                      (e.type == RecoveryEventType.relapse ||
-                          e.type == RecoveryEventType.recoveryStart) &&
-                      !e.timestamp.isAfter(at),
+                  (e) => resetsLeanCleanTimer(e) && !e.timestamp.isAfter(at),
                 )
                 .toList()
               ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
-        final lost = resets.isEmpty
+        final lost = !entryResetsLean || resets.isEmpty
             ? 0
             : at.difference(resets.last.timestamp).inDays;
         final postSos = events.any(
@@ -1083,6 +1332,7 @@ class RecoveryController extends ChangeNotifier {
             'recordedAt': DateTime.now().toIso8601String(),
             'postSos': postSos,
             'streakLost': lost,
+            ...extraMetadata,
             if (richEntry != null) ...richEntry.toMetadata(),
           },
         });
@@ -1096,7 +1346,8 @@ class RecoveryController extends ChangeNotifier {
       );
       // Preserve the current debrief owner. Historical logs do not impose a
       // new cooldown, and another event does not extend an existing reset.
-      if (relapseCooldownEventId == null && deadline.isAfter(DateTime.now())) {
+      _reconcileCooldown();
+      if (relapseCooldownUntil == null && deadline.isAfter(DateTime.now())) {
         relapseCooldownUntil = deadline;
         relapseCooldownEventId = latest.id;
       }
@@ -1106,7 +1357,14 @@ class RecoveryController extends ChangeNotifier {
     });
   }
 
-  Future<void> recordSosSession(SosSession session) => _transaction(() async {
+  Future<void> recordSosSession(SosSession session) async {
+    await _recordSosSession(session);
+    if (session.isCompleted) {
+      _afterSosEnded(session.completedAt!, session.debrief);
+    }
+  }
+
+  Future<void> _recordSosSession(SosSession session) => _transaction(() async {
     final startId = session.id ?? const Uuid().v4();
     final start = _ensureSosStart(startId, session.startedAt);
 
@@ -1131,6 +1389,16 @@ class RecoveryController extends ChangeNotifier {
         return startId;
       });
 
+  /// (A): SOS that ends with an outcome answers the question; one that ends
+  /// with none is asked about later.
+  void _afterSosEnded(DateTime completedAt, String? debrief) {
+    if (debrief != null && debrief.trim().isNotEmpty) {
+      unawaited(cancelUseCheck());
+    } else {
+      unawaited(queueUseCheck(UseCheckTrigger.sos, at: completedAt));
+    }
+  }
+
   RecoveryEvent _ensureSosStart(String startId, DateTime startedAt) {
     final existing = events.where((event) => event.id == startId).firstOrNull;
     if (existing != null) {
@@ -1153,6 +1421,19 @@ class RecoveryController extends ChangeNotifier {
   }
 
   Future<void> completeSosSession({
+    required String startId,
+    required DateTime completedAt,
+    String? debrief,
+  }) async {
+    await _completeSosSession(
+      startId: startId,
+      completedAt: completedAt,
+      debrief: debrief,
+    );
+    _afterSosEnded(completedAt, debrief);
+  }
+
+  Future<void> _completeSosSession({
     required String startId,
     required DateTime completedAt,
     String? debrief,
@@ -1559,6 +1840,59 @@ class RecoveryController extends ChangeNotifier {
     return ProtectedActionResult.authenticationRequired;
   }
 
+  /// A malformed stored list must not block loading the whole history.
+  static List<FutureLetter> _decodeLetters(Object? json) {
+    try {
+      return FutureLetter.decodeList(json);
+    } on FormatException {
+      return [];
+    }
+  }
+
+  /// Picks what a stretched NO LEAN widget shows and pushes it right away.
+  Future<void> setStretchedWidgetView(StretchedWidgetView value) =>
+      _transaction(() async {
+        stretchedWidgetView = value;
+      });
+
+  /// Tonight's note: one unlocks per evening window, rotating through all.
+  FutureLetter? get tonightLetter {
+    final i = tonightLetterIndex(futureLetters.length, _now(), riskWindow);
+    return i < 0 ? null : futureLetters[i];
+  }
+
+  Future<void> addFutureLetter(String text) => _transaction(() async {
+    if (futureLetters.length >= FutureLetter.maxLetters) {
+      throw StateError('You can keep at most 100 notes.');
+    }
+    futureLetters = [...futureLetters, FutureLetter.create(text, at: _now())];
+  });
+
+  Future<void> updateCompanion(
+    CompanionState Function(CompanionState) change,
+  ) => _transaction(() async {
+    companion = change(companion);
+  });
+
+  /// Clean-hours ever reached (best streak or current): milestones below
+  /// this stay earned after a slip.
+  int get bestCleanHours => math.max(longestStreak * 24, cleanDuration.inHours);
+
+  Future<void> deleteFutureLetter(String id) => _transaction(() async {
+    futureLetters = futureLetters.where((l) => l.id != id).toList();
+  });
+
+  /// Opening notes needs the same PIN/biometric check as other protected
+  /// actions whenever a PIN is set.
+  Future<ProtectedActionResult> authorizeFutureLetters({
+    String? pin,
+    bool tryBiometrics = true,
+  }) => _authorizeProtectedAction(
+    pin: pin,
+    tryBiometrics: tryBiometrics,
+    reason: 'Authenticate to open your notes.',
+  );
+
   Future<void> updateReasons(List<String> value) => _transaction(() async {
     reasons = value.where((item) => item.trim().isNotEmpty).toList();
   });
@@ -1774,7 +2108,18 @@ class RecoveryController extends ChangeNotifier {
     }
   }
 
-  Future<void> syncWidget() => HomeWidgetService.update(
+  Future<void> syncWidget() async {
+    await _syncHomeWidget();
+    // Garden and radar art; a no-op off Android and in tests.
+    await FullscreenWidgetSync.instance.sync(
+      events: events,
+      zones: zones,
+      noteCount: futureLetters.length,
+      stretchedView: stretchedWidgetView.nativeName,
+    );
+  }
+
+  Future<void> _syncHomeWidget() => HomeWidgetService.update(
     lastDose: lastDose,
     cleanTime: formatDuration(cleanDuration, compact: true),
     streak: streak,
@@ -1783,5 +2128,6 @@ class RecoveryController extends ChangeNotifier {
         lastPledge != null &&
         dateKey(lastPledge!.toLocal()) == dateKey(DateTime.now()),
     privacy: widgetPrivacy,
+    riskWindow: riskWindow,
   );
 }

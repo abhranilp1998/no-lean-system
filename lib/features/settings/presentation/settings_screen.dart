@@ -1,5 +1,9 @@
 import '../../../core/layout/tab_layout.dart';
 import 'package:flutter/material.dart';
+
+import '../../recovery/domain/mixing_safety_net.dart';
+
+import '../../widgets/presentation/widgets_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -20,6 +24,8 @@ import 'settings_dialogs.dart';
 import 'trusted_contact_dialog.dart';
 import 'widgets/settings_controls.dart';
 import '../../zones/presentation/zones_screen.dart';
+import '../../timeline/presentation/timeline_screen.dart';
+import '../../timeline/domain/history_projection.dart';
 import '../../recovery/domain/dose_units.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -44,6 +50,16 @@ class SettingsScreen extends ConsumerWidget {
         SettingsSection(
           title: 'PERSONAL DATA',
           children: [
+            SettingAction(
+              key: const Key('open-home-widget-settings'),
+              icon: Icons.widgets_outlined,
+              title: 'Widgets',
+              subtitle: recovery.widgetPrivacy
+                  ? 'Previews, add to home screen // private'
+                  : 'Previews, add to home screen, views, privacy',
+              color: cyan,
+              onTap: () => WidgetsScreen.open(context),
+            ),
             SettingAction(
               icon: Icons.edit_note,
               title: 'Reasons for quitting',
@@ -95,6 +111,22 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: 'Merge events from file',
               color: purple,
               onTap: () => importRecoveryData(context, ref),
+            ),
+          ],
+        ),
+        SettingsSection(
+          title: 'HISTORY',
+          children: [
+            SettingAction(
+              key: const ValueKey('settings-history'),
+              icon: Icons.history,
+              title: 'Settings history',
+              subtitle: 'Recorded changes and known previous values',
+              color: cyan,
+              onTap: () => TimelineScreen.openPage(
+                context,
+                category: HistoryCategory.settings,
+              ),
             ),
           ],
         ),
@@ -169,6 +201,15 @@ class SettingsScreen extends ConsumerWidget {
               subtitle: 'Emergency dial during SOS',
               color: cyan,
               onTap: () => showTrustedContactDialog(context, ref),
+            ),
+            SettingAction(
+              key: const ValueKey('settings-mixing-net'),
+              icon: Icons.health_and_safety_outlined,
+              title: 'Mixing safety net',
+              subtitle:
+                  '${(ref.watch(mixingSafetyNetProvider).valueOrNull ?? defaultMixingSafetyNet).label} // after a mixed or risky dose',
+              color: red,
+              onTap: () => _pickMixingNet(context, ref),
             ),
             SettingAction(
               icon: Icons.schedule,
@@ -338,19 +379,6 @@ class SettingsScreen extends ConsumerWidget {
                 onTap: () => confirmClearZoneHistory(context, ref),
               ),
             SettingToggle(
-              key: const ValueKey('settings-widget-privacy'),
-              title: 'Private home widget',
-              subtitle: recovery.widgetPrivacy
-                  ? 'Neutral labels // no counter, streak or risk state'
-                  : 'Widget shows clean time, streak and risk window',
-              value: recovery.widgetPrivacy,
-              color: cyan,
-              onChanged: (value) => saveAction(
-                context,
-                () => ref.read(recoveryProvider).setWidgetPrivacy(value),
-              ),
-            ),
-            SettingToggle(
               key: const ValueKey('settings-hide-sensitive'),
               title: 'Hide sensitive content',
               subtitle: recovery.notificationPrefs.hideSensitive
@@ -409,6 +437,12 @@ class SettingsScreen extends ConsumerWidget {
 String _appLockSubtitle(AppLockPolicy policy, AppLockStatus? status) {
   if (!policy.enabled) return 'Off // lock chosen apps, with an exit plan';
   final apps = policy.enabledPackages.length;
+  // P0-3 audit: "danger zones only" with the zone rule off locks nothing.
+  if (!policy.armed) {
+    return apps == 0
+        ? 'On // no apps chosen, nothing is locked'
+        : 'On // nothing is locked: turn on "Lock inside danger zones" or pick a schedule';
+  }
   final when = policy.schedule == AppLockSchedule.off
       ? 'danger zones'
       : policy.schedule.label.toLowerCase();
@@ -416,4 +450,36 @@ String _appLockSubtitle(AppLockPolicy policy, AppLockStatus? status) {
       ? ' // needs usage access'
       : '';
   return '$apps app(s) // $when${policy.lockInsideDangerZones && policy.schedule != AppLockSchedule.off ? ' + zones' : ''}$health';
+}
+
+Future<void> _pickMixingNet(BuildContext context, WidgetRef ref) async {
+  final current =
+      ref.read(mixingSafetyNetProvider).valueOrNull ?? defaultMixingSafetyNet;
+  final picked = await showDialog<MixingSafetyNet>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: const Text('Mixing safety net'),
+      children: [
+        for (final v in MixingSafetyNet.values)
+          SimpleDialogOption(
+            key: ValueKey('mixing-net-${v.name}'),
+            onPressed: () => Navigator.pop(ctx, v),
+            child: Row(
+              children: [
+                Icon(
+                  v == current
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_off,
+                ),
+                const SizedBox(width: 10),
+                Text(v.label),
+              ],
+            ),
+          ),
+      ],
+    ),
+  );
+  if (picked != null) {
+    await ref.read(mixingSafetyNetProvider.notifier).set(picked);
+  }
 }

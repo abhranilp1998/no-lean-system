@@ -15,6 +15,7 @@ import '../domain/locked_app.dart';
 import '../domain/never_lockable.dart';
 import '../services/app_lock_gateway.dart';
 import 'app_lock_disclosure.dart';
+import 'app_lock_banner.dart';
 import 'app_picker_screen.dart';
 
 /// Saves [next]; loosening asks for biometrics/PIN like other protected
@@ -77,6 +78,8 @@ class AppLockSettingsScreen extends ConsumerWidget {
     final recovery = ref.watch(recoveryProvider);
     final policy = recovery.appLockPolicy;
     final status = ref.watch(appLockStatusProvider);
+    final pending = ref.watch(appLockSyncPendingProvider);
+    final unconfirmed = ref.watch(appLockNativeStateUnconfirmedProvider);
 
     Future<void> save(AppLockPolicy next) async {
       await saveAppLockPolicy(context, ref, next);
@@ -102,6 +105,9 @@ class AppLockSettingsScreen extends ConsumerWidget {
             const SizedBox(height: 14),
             _PermissionCard(status: status),
             const SizedBox(height: 12),
+            AppLockHealthBanner(
+              onFix: () => grantAppLockPermissions(context, ref),
+            ),
             SwitchListTile(
               key: const ValueKey('app-lock-enabled'),
               title: const Text('App lock'),
@@ -110,6 +116,10 @@ class AppLockSettingsScreen extends ConsumerWidget {
                     ? policy.apps.isEmpty
                           ? 'On // choose apps below'
                           : 'On // ${policy.enabledPackages.length} app(s)'
+                    : unconfirmed
+                    ? pending
+                          ? 'Off requested // waiting for Android confirmation'
+                          : 'Off requested // Android has not confirmed stopping'
                     : 'Off',
               ),
               value: policy.enabled,
@@ -122,7 +132,15 @@ class AppLockSettingsScreen extends ConsumerWidget {
                   ? null
                   : policy.schedule,
               onChanged: (value) {
-                if (value != null) save(policy.copyWith(schedule: value));
+                if (value == null) return;
+                save(
+                  policy.copyWith(
+                    schedule: value,
+                    lockInsideDangerZones: value == AppLockSchedule.off
+                        ? true
+                        : null,
+                  ),
+                );
               },
               child: Column(
                 children: [
@@ -148,13 +166,19 @@ class AppLockSettingsScreen extends ConsumerWidget {
               key: const ValueKey('app-lock-zones'),
               title: const Text('Also lock inside danger zones'),
               subtitle: Text(
-                recovery.zones.isEmpty
+                policy.schedule == AppLockSchedule.off
+                    ? 'Always on with "Danger zones only"'
+                    : recovery.zones.isEmpty
                     ? 'No danger zones marked yet'
                     : '${recovery.zones.length} zone(s) // uses your last known location',
               ),
-              value: policy.lockInsideDangerZones,
-              onChanged: (value) =>
-                  save(policy.copyWith(lockInsideDangerZones: value)),
+              value:
+                  policy.schedule == AppLockSchedule.off ||
+                  policy.lockInsideDangerZones,
+              onChanged: policy.schedule == AppLockSchedule.off
+                  ? null
+                  : (value) =>
+                        save(policy.copyWith(lockInsideDangerZones: value)),
             ),
             const Divider(),
             Text('EXIT PLAN', style: eyebrowStyle.copyWith(color: cyan)),
@@ -164,7 +188,7 @@ class AppLockSettingsScreen extends ConsumerWidget {
               child: Text(
                 'I need this app → pick a reason → '
                 '${ExitPlanTimings.standardWait.inSeconds} s wait with your reasons '
-                '(${ExitPlanTimings.paymentWait.inSeconds} s for payment apps) → '
+                '(payment apps: ${ExitPlanTimings.paymentWait.inSeconds} s, ${ExitPlanTimings.paymentRiskyWait.inSeconds} s in a danger zone or the risk window) → '
                 'that app opens for ${ExitPlanTimings.unlockFor.inMinutes} min. '
                 'After ${policy.dailyUnlockBudget} a day your PIN is needed'
                 '${recovery.appUnlockPinConfigured ? '' : ' (no PIN set: a ${ExitPlanTimings.longWait.inSeconds} s wait instead)'}. '
@@ -250,7 +274,7 @@ class AppLockSettingsScreen extends ConsumerWidget {
                 title: Text(app.label),
                 subtitle: Text(
                   app.paymentApp
-                      ? 'Payment app // ${ExitPlanTimings.paymentWait.inSeconds} s quick path'
+                      ? 'Payment app // ${ExitPlanTimings.paymentWait.inSeconds} s pause (${ExitPlanTimings.paymentRiskyWait.inSeconds} s at risky times)'
                       : app.packageName,
                   style: microStyle,
                 ),

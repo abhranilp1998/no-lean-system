@@ -2,10 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../domain/use_check.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import '../../../core/theme/app_theme.dart';
+import '../../zones/domain/zone_entry_recency.dart';
 import '../domain/notification_policy.dart';
 import '../domain/risk_alert_plan.dart';
 import '../domain/risk_window.dart';
@@ -54,9 +58,12 @@ class NotificationService {
           android: AndroidInitializationSettings(notificationSmallIcon),
         ),
         onDidReceiveNotificationResponse: (response) {
-          if (response.actionId != null) {
-            _actionStreamController.add(response.actionId!);
-          }
+          final action = actionFor(
+            response.actionId,
+            response.id,
+            response.payload,
+          );
+          if (action != null) _actionStreamController.add(action);
         },
       );
       _initialized = true;
@@ -218,7 +225,8 @@ class NotificationService {
       await _initialize(requestPermission: false);
       final details = await _plugin.getNotificationAppLaunchDetails();
       if (details?.didNotificationLaunchApp ?? false) {
-        return details?.notificationResponse?.actionId;
+        final r = details?.notificationResponse;
+        return actionFor(r?.actionId, r?.id, r?.payload);
       }
     } catch (_) {
       // No launch details on this platform.
@@ -245,6 +253,7 @@ class NotificationService {
         zoneAlertId,
         text.title,
         text.body,
+        payload: zoneAlertPayload,
         NotificationDetails(
           android: AndroidNotificationDetails(
             'danger_zone_v1',
@@ -275,6 +284,12 @@ class NotificationService {
               AndroidNotificationAction(
                 'action_crave',
                 policy.label('LOG CRAVING', 'LOG'),
+                showsUserInterface: true,
+                cancelNotification: true,
+              ),
+              AndroidNotificationAction(
+                'action_locate',
+                policy.label('LOCATE ME', 'CHECK'),
                 showsUserInterface: true,
                 cancelNotification: true,
               ),
@@ -414,6 +429,165 @@ class NotificationService {
     }
   }
 
+  static const useCheckId = 740;
+  static const useCheckPrefsKey = 'use_check_pending_v1';
+
+  /// (A) "Did you use?" with YES / NO / LATER. The trigger is kept in prefs
+  /// so a tapped action (which carries no payload) can prefill the logger.
+  Future<bool> scheduleUseCheck(UseCheck check, {DateTime? at}) async {
+    final due = at ?? check.dueAt;
+    final store = await SharedPreferences.getInstance();
+    await store.setString(useCheckPrefsKey, check.encode());
+    if (!prefs.allows(NotificationKind.cravingCheck, due)) return false;
+    final text = prefs.textFor(
+      'DID YOU USE?',
+      '${check.trigger.body} Did you use? Either answer is OK.',
+    );
+    try {
+      await _initialize(requestPermission: true);
+      await scheduleWithExactFallback(
+        exactAllowed: await exactAlarmsAllowed(),
+        schedule: (mode) => _plugin.zonedSchedule(
+          useCheckId,
+          text.title,
+          text.body,
+          tz.TZDateTime.from(due, tz.local),
+          NotificationDetails(
+            android: AndroidNotificationDetails(
+              'use_check_v1',
+              'NO LEAN follow-up check-in',
+              channelDescription: 'Asks "did you use?" after a risky moment',
+              importance: Importance.defaultImportance,
+              priority: Priority.defaultPriority,
+              visibility: lockScreenVisibility,
+              category: AndroidNotificationCategory.reminder,
+              ticker: neutralNotificationText.title,
+              actions: [
+                AndroidNotificationAction(
+                  'action_use_yes',
+                  prefs.label('YES', 'YES'),
+                  showsUserInterface: true,
+                  cancelNotification: true,
+                ),
+                AndroidNotificationAction(
+                  'action_use_no',
+                  prefs.label('NO', 'NO'),
+                  showsUserInterface: true,
+                  cancelNotification: true,
+                ),
+                AndroidNotificationAction(
+                  'action_use_later',
+                  prefs.label('LATER', 'LATER'),
+                  showsUserInterface: true,
+                  cancelNotification: true,
+                ),
+              ],
+            ),
+          ),
+          androidScheduleMode: mode,
+        ),
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// A tap on the body of the use-check notification opens the prompt.
+  static const useCheckOpenAction = 'use_check_open';
+
+  /// Tapping the zone alert itself opens the full-screen SOS (P0-3).
+  static String? actionFor(
+    String? actionId,
+    int? notificationId, [
+    String? payload,
+  ]) {
+    if (actionId != null && actionId.isNotEmpty) return actionId;
+    if (payload == zoneAlertPayload) return 'action_zone_open';
+    return notificationId == useCheckId ? useCheckOpenAction : null;
+  }
+
+  Future<void> cancelUseCheck() async {
+    final store = await SharedPreferences.getInstance();
+    await store.remove(useCheckPrefsKey);
+    try {
+      await _initialize(requestPermission: false);
+      await _plugin.cancel(useCheckId);
+    } catch (_) {}
+  }
+
+  /// Reads the pending check without clearing it.
+  Future<UseCheck?> peekPendingUseCheck() => takePendingUseCheck(clear: false);
+
+  Future<UseCheck?> takePendingUseCheck({bool clear = true}) async {
+    final store = await SharedPreferences.getInstance();
+    final check = UseCheck.decode(store.getString(useCheckPrefsKey));
+    if (clear) await store.remove(useCheckPrefsKey);
+    return check;
+  }
+
+  static const zoneAlertPayload = 'zone_alert';
+
+  /// Follow-up check-ins after a zone entry (plan P0-3), 15 and 45 min on.
+  static const zoneFollowUpIds = [720, 721];
+  static const zoneFollowUpDelays = [
+    Duration(minutes: 15),
+    Duration(minutes: 45),
+  ];
+
+  /// Schedules "are you OK?" check-ins after a zone entry. Safety-relevant,
+  /// so quiet hours don't mute them. Returns how many were scheduled.
+  Future<int> scheduleZoneFollowUps({
+    required DateTime enteredAt,
+    required String zoneName,
+  }) async {
+    var scheduled = 0;
+    for (var i = 0; i < zoneFollowUpIds.length; i++) {
+      final at = enteredAt.add(zoneFollowUpDelays[i]);
+      final text = zoneFollowUpText(prefs, i);
+      try {
+        await _initialize(requestPermission: true);
+        await scheduleWithExactFallback(
+          exactAllowed: await exactAlarmsAllowed(),
+          schedule: (mode) => _plugin.zonedSchedule(
+            zoneFollowUpIds[i],
+            text.title,
+            text.body,
+            tz.TZDateTime.from(at, tz.local),
+            NotificationDetails(
+              android: AndroidNotificationDetails(
+                'zone_followup_v1',
+                'NO LEAN check-ins',
+                channelDescription: 'Checks on you after a danger zone',
+                importance: Importance.high,
+                priority: Priority.high,
+                visibility: lockScreenVisibility,
+                category: AndroidNotificationCategory.reminder,
+                ticker: neutralNotificationText.title,
+                actions: [
+                  AndroidNotificationAction(
+                    'action_safe',
+                    prefs.label('I\'M OK', 'OK'),
+                    cancelNotification: true,
+                  ),
+                  AndroidNotificationAction(
+                    'action_sos',
+                    prefs.label('OPEN SOS', 'OPEN'),
+                    showsUserInterface: true,
+                    cancelNotification: true,
+                  ),
+                ],
+              ),
+            ),
+            androidScheduleMode: mode,
+          ),
+        );
+        scheduled++;
+      } catch (_) {}
+    }
+    return scheduled;
+  }
+
   static const cravingCheckId = 710;
 
   /// Delay before the craving recheck prompt.
@@ -455,6 +629,12 @@ class NotificationService {
                 AndroidNotificationAction(
                   'action_recheck',
                   prefs.label('RATE IT NOW', 'OPEN'),
+                  showsUserInterface: true,
+                  cancelNotification: true,
+                ),
+                AndroidNotificationAction(
+                  'action_used',
+                  prefs.label('I USED', 'LOG'),
                   showsUserInterface: true,
                   cancelNotification: true,
                 ),
