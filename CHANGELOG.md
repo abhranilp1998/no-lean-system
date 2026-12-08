@@ -4,6 +4,22 @@ All notable changes to NO LEAN. Versions follow `MAJOR.MINOR.PATCH[-pre]+version
 (Flutter `version:` in `pubspec.yaml`). The Android `versionCode` only ever goes up,
 so every build installs over the previous one and keeps your data.
 
+## 1.8.0-beta.2 (versionCode 22800) — 2026-12-08 — pre-release
+
+Pre-release for phone testing: 1.8.0-beta.1 plus PR #47 (brutal self-reflection)
+and a time editor for the Fix-your-life plan. Built from `release/1.8.0-beta.2`.
+Not merged into `main`. Same signing key, installs as an update.
+
+Data formats: app state v18 → **v19**, backup v13 → **v14** (adds `reflection`).
+Every older state and backup still loads and imports with nothing lost.
+
+### New
+- Self-reflection: a nightly check-in with 3 hard questions (16:30 by default), a slip autopsy, a promise ledger, and receipts built from your own logs ("you are not improving" when the numbers say so, with credit when they don't). Silence is called out: evenings with no check-in are not counted as clean time, and there is a "be honest" back-log. Benzo-only never resets the lean timer.
+- Your own words in the risk-window alert and on the widget (hidden with private wording or widget privacy). Friend notes. A weekly summary you can share yourself. Brutal or Firm tone.
+- Fix your life: a plan for the risk window, a hobby picker with a 7-day try-out, money-to-life goal, one-tap move log, weekly goals, work-aware suggestions.
+- Change the time of every plan item: start, length, which days, and a separate day-off time when work hours are set. Add your own items. Built-in "Get off one stop early / walk the last stretch". Optional reminder at the edited time. Today's move times can be corrected.
+- Custom alerts, custom milestones, and a month calendar.
+
 ## 1.8.0-beta.1 (versionCode 22700) — 2026-11-27 — pre-release
 
 Pre-release for phone testing. Built from `release/1.8.0-beta.1-all-open-prs`
