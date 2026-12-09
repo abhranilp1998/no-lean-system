@@ -6,7 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../reflection/domain/own_words.dart'
-    show planReminderFirstId, planReminderLastId;
+    show
+        customAlertFirstId,
+        customAlertLastId,
+        legacyCustomAlertIdsToCancel,
+        planReminderFirstId,
+        planReminderLastId;
 import '../domain/daily_check_in.dart';
 import '../../recap/domain/weekly_recap_schedule.dart';
 import '../domain/use_check.dart';
@@ -996,10 +1001,9 @@ class NotificationService {
     return scheduled;
   }
 
-  /// Nightly reflection reminder (795; 760–775 are high-risk dates) and the user's own alerts (900–983).
+  /// Nightly reflection reminder (795; 760–775 are high-risk dates). The
+  /// user's own alerts use [customAlertFirstId]–[customAlertLastId] (1100–1183).
   static const reflectionReminderId = 795;
-  static const customAlertFirstId = 900;
-  static const customAlertLastId = 983;
   static const reflectionPayload = 'reflection_open';
   static const reflectionOpenAction = 'action_reflect';
 
@@ -1132,8 +1136,21 @@ class NotificationService {
       for (var id = planReminderFirstId; id <= planReminderLastId; id++) {
         await _plugin.cancel(id);
       }
+      await _cancelLegacyCustomAlerts();
     } catch (_) {
       // Optional on tests and unsupported platforms.
+    }
+  }
+
+  /// Clears weekly custom alerts that older builds scheduled at 900–983.
+  /// 903–983 were only ever ours. 900–902 are shared with the app lock, so
+  /// those are cancelled only when the plugin still holds a pending schedule
+  /// for them, which leaves the app lock's own notifications alone.
+  Future<void> _cancelLegacyCustomAlerts() async {
+    for (final id in legacyCustomAlertIdsToCancel(
+      (await _plugin.pendingNotificationRequests()).map((r) => r.id),
+    )) {
+      await _plugin.cancel(id);
     }
   }
 

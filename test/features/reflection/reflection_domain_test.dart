@@ -264,7 +264,7 @@ void main() {
         days: {7},
       );
       final slots = customAlertSlots([a, b], const NotificationPrefs());
-      expect(slots.map((s) => s.id), [900, 902, 904, 913]);
+      expect(slots.map((s) => s.id), [1100, 1102, 1104, 1113]);
       expect(slots.first.body, contains('Pack the bag'));
       final hidden = customAlertSlots([
         a,
@@ -283,6 +283,50 @@ void main() {
         () => CustomAlert.create(title: 'x', message: '', minutes: 0, days: {}),
         throwsFormatException,
       );
+    });
+  });
+
+  group('custom alert notification IDs', () {
+    test('never reuse the app lock IDs or any other range', () {
+      final alerts = [
+        for (var i = 0; i < 12; i++)
+          CustomAlert.create(
+            title: 'Alert $i',
+            message: '',
+            minutes: 600,
+            days: {1, 2, 3, 4, 5, 6, 7},
+          ),
+      ];
+      final ids = customAlertSlots(
+        alerts,
+        const NotificationPrefs(),
+      ).map((s) => s.id).toList();
+      expect(ids.length, 84);
+      expect(ids.toSet().length, 84);
+      expect(ids.first, customAlertFirstId);
+      expect(ids.last, customAlertLastId);
+      for (final id in ids) {
+        expect(appLockNotificationIds.contains(id), isFalse);
+        expect(id >= planReminderFirstId && id <= planReminderLastId, isFalse);
+        expect(
+          id >= legacyCustomAlertFirstId && id <= legacyCustomAlertLastId,
+          isFalse,
+        );
+      }
+    });
+
+    test('upgrade cleanup leaves the app lock alone unless it is ours', () {
+      final none = legacyCustomAlertIdsToCancel(const []);
+      expect(none, isNot(contains(900)));
+      expect(none, isNot(contains(901)));
+      expect(none, isNot(contains(902)));
+      expect(none.first, 903);
+      expect(none.last, 983);
+      expect(none.length, 81);
+      final withOld = legacyCustomAlertIdsToCancel(const [900, 902, 1100]);
+      expect(withOld, containsAll([900, 902, 903, 983]));
+      expect(withOld, isNot(contains(901)));
+      expect(withOld, isNot(contains(1100)));
     });
   });
 

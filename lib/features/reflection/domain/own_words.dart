@@ -168,9 +168,24 @@ typedef AlertSlot = ({
   String body,
 });
 
+/// First and last notification IDs for his own alerts:
+/// 1100 + alertIndex × 7 + (weekday − 1), up to 12 alerts. Before 1.8.1 they
+/// used 900–983, which collided with the app lock's Android notifications
+/// (900 service, 901 block, 902 health alert).
+const customAlertFirstId = 1100;
+const customAlertLastId = 1183;
+
+/// The old custom-alert range, kept only so upgrades can clear leftovers.
+const legacyCustomAlertFirstId = 900;
+const legacyCustomAlertLastId = 983;
+
+/// App-lock IDs posted from Kotlin (AppLockService / AppLockHealth). Dart must
+/// never blindly cancel these.
+const appLockNotificationIds = {900, 901, 902};
+
 /// Notification slots for his own alerts: one per enabled alert and weekday,
-/// IDs 900 + alertIndex × 7 + (weekday − 1). Text is already filtered
-/// through the private wording setting.
+/// IDs [customAlertFirstId] + alertIndex × 7 + (weekday − 1). Text is already
+/// filtered through the private wording setting.
 List<AlertSlot> customAlertSlots(
   List<CustomAlertLike> alerts,
   NotificationPrefs prefs,
@@ -185,7 +200,7 @@ List<AlertSlot> customAlertSlots(
     );
     for (final d in (a.days.toList()..sort())) {
       out.add((
-        id: 900 + i * 7 + (d - 1),
+        id: customAlertFirstId + i * 7 + (d - 1),
         weekday: d,
         minutes: a.minutes,
         title: text.title,
@@ -236,4 +251,15 @@ List<AlertSlot> planBlockSlots(LifeState life, NotificationPrefs prefs) {
     }
   }
   return out;
+}
+
+/// Legacy custom-alert IDs that are safe to cancel on upgrade: every old ID
+/// outside the app lock's, plus app-lock-range IDs only when [pendingIds]
+/// shows a schedule the Dart side made.
+List<int> legacyCustomAlertIdsToCancel(Iterable<int> pendingIds) {
+  final pending = pendingIds.toSet();
+  return [
+    for (var id = legacyCustomAlertFirstId; id <= legacyCustomAlertLastId; id++)
+      if (!appLockNotificationIds.contains(id) || pending.contains(id)) id,
+  ];
 }
