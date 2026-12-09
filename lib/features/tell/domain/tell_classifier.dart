@@ -203,7 +203,9 @@ TellResult classifyTell(String raw) {
         (true, _, _) => RelapseType.fullLean,
         (_, true, _) => RelapseType.benzo,
         (_, _, true) => RelapseType.alcohol,
-        _ => RelapseType.other,
+        // Substance not stated: count it as lean, as before. Never silently
+        // pick a type that would leave the lean timer running.
+        _ => RelapseType.fullLean,
       },
     );
   }

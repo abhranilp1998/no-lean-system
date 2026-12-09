@@ -9,7 +9,6 @@ import 'reality_stats.dart';
 
 const receiptLookbackDays = 30;
 const _outcomeWindow = Duration(hours: 3);
-const _sundayLeadMinutes = 60;
 
 typedef ReceiptCount = ({int count, int total});
 
@@ -136,9 +135,6 @@ List<AmbushDay> planAmbushDays({
   }
   return plans;
 }
-
-int sundayCheckInMinute(int regularMinute) =>
-    math.max(0, regularMinute - _sundayLeadMinutes);
 
 String? daySevenReceipt(
   List<RecoveryEvent> events,

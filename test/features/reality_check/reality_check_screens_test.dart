@@ -460,10 +460,7 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
     expect(c.homeReceipt?.id, 'hour_cluster');
-    expect(
-      find.textContaining('Put your check-in ahead of the first one.'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('Tonight is no different.'), findsOneWidget);
     await capture(tester, '12_home_receipt_hours');
   });
 

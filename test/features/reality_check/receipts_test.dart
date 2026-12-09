@@ -333,7 +333,7 @@ void main() {
       // Evenings 1 Nov and 11–19 Nov were silent: 10 of 19.
       expect(
         find(r, ReceiptKind.silentEvenings)!.text,
-        startsWith('Your log is blank for 10 of your last 19 risk windows.'),
+        startsWith('You went quiet on 10 of your last 19 risk windows.'),
       );
     });
   });

@@ -58,6 +58,11 @@ class RealityCheckScreen extends ConsumerWidget {
         key: const ValueKey('reality-screen'),
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
+          const Text(
+            'No comfort. Sourced facts, your numbers where the app has them. Everything is on this phone.',
+            style: TextStyle(color: muted, fontSize: 12, height: 1.4),
+          ),
+          const SizedBox(height: 14),
           const WeekOneReceiptCard(),
           GlassCard(
             key: const ValueKey('reality-numbers'),
@@ -217,7 +222,8 @@ class RealityCheckScreen extends ConsumerWidget {
           SettingToggle(
             key: const ValueKey('reality-toggle-friend-lines'),
             title: 'Lines from AP',
-            subtitle: 'Every third Home card and some daily notifications',
+            subtitle:
+                "AP's own words mixed in: every 3rd on Home, under the fact after a log, alternating in the daily notification",
             value: rc.friendLines,
             color: cyan,
             onChanged: (on) => saveAction(

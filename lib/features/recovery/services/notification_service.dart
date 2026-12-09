@@ -360,9 +360,7 @@ class NotificationService {
         weekday <= DateTime.sunday;
         weekday++
       ) {
-        final minute = weekday == DateTime.sunday
-            ? sundayCheckInMinute(minutes)
-            : minutes;
+        final minute = minutes;
         if (checkInInQuietHours(prefs, minute)) continue;
         final delta = (weekday - now.weekday) % 7;
         tz.TZDateTime at(int days) => tz.TZDateTime(
@@ -467,9 +465,7 @@ class NotificationService {
             'start': urge.opens.millisecondsSinceEpoch,
             'end': urge.expires.millisecondsSinceEpoch,
             'since': urge.event.timestamp.millisecondsSinceEpoch,
-            'body': private
-                ? 'Your follow-up is due. Tap to answer now.'
-                : urge.body,
+            'body': private ? neutralNotificationText.body : urge.body,
           },
       });
       await const MethodChannel(

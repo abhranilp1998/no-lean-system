@@ -311,7 +311,7 @@ List<Receipt> computeReceipts({
           id: 'hour_cluster',
           kind: ReceiptKind.hourCluster,
           text:
-              'Your last $allCount uses were all $band.$tail Exact times: $exact. Put your check-in ahead of the first one.',
+              'Your last $allCount uses were all $band.$tail Exact times: $exact. Tonight is no different.',
           notifyText:
               'Your last $allCount logged slips fell at $exact. Check in before that window.',
           afterLogText: 'Your last $allCount uses were all $band.',
@@ -410,7 +410,7 @@ List<Receipt> computeReceipts({
         Receipt(
           id: 'sos_works',
           kind: ReceiptKind.sosWorks,
-          text: '$head$tail Open it early.',
+          text: '$head$tail It works when you press it.',
           afterLogText: after == 0
               ? 'You opened SOS ${sos.length} times. Not once did you use in the 3 hours after. Open it next time before, not after.'
               : 'You opened SOS ${sos.length} times. Only $after of those ended in a use within 3 hours.',
@@ -638,7 +638,7 @@ List<Receipt> computeReceipts({
           id: 'silent_evenings',
           kind: ReceiptKind.silentEvenings,
           text:
-              'Your log is blank for $silent of your last $evenings risk windows. Tonight, put an answer on the record before the window closes.',
+              'You went quiet on $silent of your last $evenings risk windows. No check-in, no craving logged, nothing. Silence is where it wins.',
           notifyText:
               '$silent of your last $evenings risk windows have no record. Check in tonight.',
         ),
