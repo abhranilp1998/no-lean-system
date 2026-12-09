@@ -53,8 +53,8 @@ void main() {
         expect(policy.schedule, AppLockSchedule.riskWindow);
         expect(policy.isActiveAt(at(16, 59), riskWindow: risk), isFalse);
         expect(policy.isActiveAt(at(17), riskWindow: risk), isTrue);
-        expect(policy.isActiveAt(at(22), riskWindow: risk), isTrue);
-        expect(policy.isActiveAt(at(22, 1), riskWindow: risk), isFalse);
+        expect(policy.isActiveAt(at(21), riskWindow: risk), isTrue);
+        expect(policy.isActiveAt(at(21, 1), riskWindow: risk), isFalse);
         const night = RiskWindow(startMinutes: 22 * 60, endMinutes: 2 * 60);
         expect(policy.isActiveAt(at(1), riskWindow: night), isTrue);
         expect(policy.isActiveAt(at(12), riskWindow: night), isFalse);

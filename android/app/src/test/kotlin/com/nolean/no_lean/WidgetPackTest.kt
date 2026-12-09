@@ -6,6 +6,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class WidgetPackTest {
+    @Test fun defaultRiskWindowEndsAt2100() {
+        // Codex had moved this to 22:00 with no data behind it.
+        assertEquals(21 * 60, WidgetPack.DEFAULT_RISK_END_MINUTES)
+    }
+
     private val zone = TimeZone.getTimeZone("Asia/Kolkata")
 
     @Test fun gardenPicksTodayThenTomorrowAfterMidnight() {

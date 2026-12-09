@@ -67,7 +67,7 @@ class NightTimelineWidgetProvider : AppWidgetProvider() {
             val state = NightTimeline.compute(
                 nowMillis = System.currentTimeMillis(),
                 startMinutes = prefs.getInt(KEY_RISK_START, 17 * 60),
-                endMinutes = prefs.getInt(KEY_RISK_END, 21 * 60),
+                endMinutes = prefs.getInt(KEY_RISK_END, WidgetPack.DEFAULT_RISK_END_MINUTES),
                 lastRelapseMillis = if (privacy) 0L else prefs.getLong(NoLeanWidgetProvider.KEY_LAST_DOSE_EPOCH_MILLIS, 0L),
             )
             return state to privacy

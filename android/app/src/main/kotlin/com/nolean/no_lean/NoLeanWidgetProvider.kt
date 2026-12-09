@@ -180,7 +180,7 @@ open class NoLeanWidgetProvider(
             WidgetPack.riskActive(
                 now,
                 prefs.getInt(NightTimelineWidgetProvider.KEY_RISK_START, 17 * 60),
-                prefs.getInt(NightTimelineWidgetProvider.KEY_RISK_END, 21 * 60),
+                prefs.getInt(NightTimelineWidgetProvider.KEY_RISK_END, WidgetPack.DEFAULT_RISK_END_MINUTES),
             )
         } else {
             prefs.getBoolean(KEY_IS_RISK_WINDOW, false)

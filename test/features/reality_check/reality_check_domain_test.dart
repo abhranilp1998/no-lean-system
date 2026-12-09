@@ -237,7 +237,7 @@ void main() {
           expect(window.contains(n.at), isTrue);
           expect(n.at.isAfter(now), isTrue);
         }
-        expect(plan.first.at, DateTime(2026, 12, 9, 19));
+        expect(plan.first.at, DateTime(2026, 12, 9, 18, 36));
         expect(plan.map((n) => n.factId).toSet().length, greaterThan(1));
         final muted = planRealityNotices(
           now: now,

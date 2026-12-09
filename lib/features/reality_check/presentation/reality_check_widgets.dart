@@ -28,6 +28,7 @@ class RealityFactTile extends StatelessWidget {
     required this.fact,
     required this.stats,
     this.large = false,
+    this.plain = false,
     super.key,
   });
 
@@ -35,10 +36,15 @@ class RealityFactTile extends StatelessWidget {
   final RealityStats stats;
   final bool large;
 
+  /// Show the sourced fact as written, never filled with his own numbers
+  /// (used after a benzo-only / alcohol-only log, where "you logged lean and
+  /// ..." would be false).
+  final bool plain;
+
   @override
   Widget build(BuildContext context) {
     final color = realityColor(fact.category);
-    final personal = isPersonal(fact, stats);
+    final personal = !plain && isPersonal(fact, stats);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -69,7 +75,7 @@ class RealityFactTile extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(
-          renderFact(fact, stats),
+          plain ? fact.text : renderFact(fact, stats),
           key: ValueKey('reality-text-${fact.id}'),
           style: TextStyle(
             fontSize: large ? 16 : 13,
@@ -282,7 +288,12 @@ Future<void> showRealityAfterLogSheet(
               const Divider(color: panelRaised),
               const SizedBox(height: 10),
             ],
-            RealityFactTile(fact: fact, stats: stats, large: true),
+            RealityFactTile(
+              fact: fact,
+              stats: stats,
+              large: true,
+              plain: type != null && !type.isLean,
+            ),
             if (recovery.afterLogFriend != null) ...[
               const SizedBox(height: 16),
               const Divider(color: panelRaised),
