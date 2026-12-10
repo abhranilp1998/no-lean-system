@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/glass_card.dart';
 import '../../recovery/application/recovery_provider.dart';
+import '../../recovery/domain/relapse_log_entry.dart';
 import '../domain/friend_lines.dart';
 import '../domain/reality_facts.dart';
 import '../domain/reality_stats.dart';
@@ -27,6 +28,7 @@ class RealityFactTile extends StatelessWidget {
     required this.fact,
     required this.stats,
     this.large = false,
+    this.plain = false,
     super.key,
   });
 
@@ -34,10 +36,15 @@ class RealityFactTile extends StatelessWidget {
   final RealityStats stats;
   final bool large;
 
+  /// Show the sourced fact as written, never filled with his own numbers
+  /// (used after a benzo-only / alcohol-only log, where "you logged lean and
+  /// ..." would be false).
+  final bool plain;
+
   @override
   Widget build(BuildContext context) {
     final color = realityColor(fact.category);
-    final personal = isPersonal(fact, stats);
+    final personal = !plain && isPersonal(fact, stats);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -68,7 +75,7 @@ class RealityFactTile extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         Text(
-          renderFact(fact, stats),
+          plain ? fact.text : renderFact(fact, stats),
           key: ValueKey('reality-text-${fact.id}'),
           style: TextStyle(
             fontSize: large ? 16 : 13,
@@ -236,13 +243,16 @@ class _RealityCheckCardState extends ConsumerState<RealityCheckCard> {
 }
 
 /// Facts and immediate support following a logged use.
-Future<void> showRealityAfterLogSheet(BuildContext context) async {
+Future<void> showRealityAfterLogSheet(
+  BuildContext context, {
+  RelapseType? type,
+}) async {
   final recovery = ProviderScope.containerOf(
     context,
     listen: false,
   ).read(recoveryProvider);
   if (!recovery.realityCheck.afterLog) return;
-  final id = await recovery.drawAfterLogFact();
+  final id = await recovery.drawAfterLogFact(type: type);
   final fact = id == null ? null : realityFactsById[id];
   if (fact == null || !context.mounted) return;
   final stats = recovery.realityStats;
@@ -278,7 +288,18 @@ Future<void> showRealityAfterLogSheet(BuildContext context) async {
               const Divider(color: panelRaised),
               const SizedBox(height: 10),
             ],
-            RealityFactTile(fact: fact, stats: stats, large: true),
+            RealityFactTile(
+              fact: fact,
+              stats: stats,
+              large: true,
+              plain: type != null && !type.isLean,
+            ),
+            if (recovery.afterLogFriend != null) ...[
+              const SizedBox(height: 16),
+              const Divider(color: panelRaised),
+              const SizedBox(height: 10),
+              FriendLineTile(line: recovery.afterLogFriend!),
+            ],
             const SizedBox(height: 16),
             FilledButton.icon(
               key: const ValueKey('reality-after-log-sos'),

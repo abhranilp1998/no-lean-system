@@ -18,6 +18,9 @@ import java.util.Calendar
  * receiver components) to switch widgets on or off.
  */
 object WidgetPack {
+    /** Default risk window end, 21:00. Must match RiskWindow.defaultWindow in Dart. */
+    const val DEFAULT_RISK_END_MINUTES = 21 * 60
+
     const val KEY_GARDEN_DIR = "garden_dir"
     const val KEY_GARDEN_TODAY = "garden_today"
     const val KEY_GARDEN_TOMORROW = "garden_tomorrow"
@@ -29,7 +32,7 @@ object WidgetPack {
         context.getSharedPreferences(NoLeanWidgetProvider.PREFERENCES_NAME, Context.MODE_PRIVATE)
 
     fun riskStart(context: Context) = prefs(context).getInt(NightTimelineWidgetProvider.KEY_RISK_START, 17 * 60)
-    fun riskEnd(context: Context) = prefs(context).getInt(NightTimelineWidgetProvider.KEY_RISK_END, 22 * 60)
+    fun riskEnd(context: Context) = prefs(context).getInt(NightTimelineWidgetProvider.KEY_RISK_END, DEFAULT_RISK_END_MINUTES)
 
     /**
      * Pure: is [nowMillis] inside the configured risk window? Same window

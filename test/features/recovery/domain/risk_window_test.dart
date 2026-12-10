@@ -3,10 +3,10 @@ import 'package:no_lean/features/recovery/domain/risk_window.dart';
 
 void main() {
   group('RiskWindow', () {
-    test('defaults to the 17:00–22:00 peak window', () {
+    test('defaults to the 17:00–21:00 peak window', () {
       const window = RiskWindow.defaultWindow();
 
-      expect(window.label, '17:00—22:00');
+      expect(window.label, '17:00—21:00');
       expect(window.contains(DateTime(2026, 8, 7, 18)), isTrue);
     });
 

@@ -2,7 +2,6 @@ import '../../recovery/domain/risk_window.dart';
 import 'friend_lines.dart';
 import 'reality_facts.dart';
 import 'receipts.dart';
-import 'recovery_receipts.dart';
 
 /// Notification ids 840–846: one reality-check fact per day for the next 7
 /// days. Rescheduled on every app start and settings change, so the facts
@@ -70,10 +69,8 @@ List<RealityNotice> planRealityNotices({
   ];
   final minute = realityNoticeMinute(window);
   DateTime scheduledOn(DateTime day) {
-    final adjusted = day.weekday == DateTime.sunday
-        ? sundayCheckInMinute(minute)
-        : minute;
-    return DateTime(day.year, day.month, day.day, 0, adjusted);
+    // One clock time every day: no hand-picked Sunday shift.
+    return DateTime(day.year, day.month, day.day, 0, minute);
   }
 
   var day = DateTime(now.year, now.month, now.day);

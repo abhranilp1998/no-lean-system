@@ -6,7 +6,7 @@ import 'package:no_lean/features/recovery/domain/risk_window.dart';
 import 'package:no_lean/features/zones/domain/danger_zone.dart';
 
 void main() {
-  const risk = RiskWindow.defaultWindow(); // 17:00-22:00
+  const risk = RiskWindow.defaultWindow(); // 17:00-21:00
   const chat = LockedApp(packageName: 'com.example.chat', label: 'Chat');
   const pay = LockedApp(
     packageName: 'com.phonepe.app',
@@ -43,7 +43,7 @@ void main() {
     });
 
     test(
-      'risk window 17:00-22:00 uses the existing setting, edges included',
+      'risk window 17:00-21:00 uses the existing setting, edges included',
       () {
         const policy = AppLockPolicy(
           enabled: true,
@@ -53,8 +53,8 @@ void main() {
         expect(policy.schedule, AppLockSchedule.riskWindow);
         expect(policy.isActiveAt(at(16, 59), riskWindow: risk), isFalse);
         expect(policy.isActiveAt(at(17), riskWindow: risk), isTrue);
-        expect(policy.isActiveAt(at(22), riskWindow: risk), isTrue);
-        expect(policy.isActiveAt(at(22, 1), riskWindow: risk), isFalse);
+        expect(policy.isActiveAt(at(21), riskWindow: risk), isTrue);
+        expect(policy.isActiveAt(at(21, 1), riskWindow: risk), isFalse);
         const night = RiskWindow(startMinutes: 22 * 60, endMinutes: 2 * 60);
         expect(policy.isActiveAt(at(1), riskWindow: night), isTrue);
         expect(policy.isActiveAt(at(12), riskWindow: night), isFalse);
@@ -257,7 +257,7 @@ void main() {
     expect(config['packages'], ['com.example.chat', 'com.phonepe.app']);
     expect(config['paymentPackages'], ['com.phonepe.app']);
     expect(config['windowStart'], 17 * 60);
-    expect(config['windowEnd'], 22 * 60);
+    expect(config['windowEnd'], 21 * 60);
     expect(config['hideSensitive'], isTrue);
     expect((config['zones'] as List).single, containsPair('name', 'Corner'));
     expect(config['neverLockable'], contains('com.google.android.dialer'));

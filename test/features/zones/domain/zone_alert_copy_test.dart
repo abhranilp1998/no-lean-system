@@ -23,7 +23,7 @@ void main() {
     expect(copy.title, 'DANGER ZONE // CORNER PHARMACY');
     expect(copy.body, contains('on 2 Oct'));
     expect(copy.body, contains('Clean since 3 Oct.'));
-    expect(copy.body, contains('inside your 17:00—22:00 risk window'));
+    expect(copy.body, contains('inside your 17:00—21:00 risk window'));
     expect(copy.body, contains('open SOS'));
     for (final word in ['weak', 'shame', 'failure', 'pathetic']) {
       expect(copy.body.toLowerCase(), isNot(contains(word)));

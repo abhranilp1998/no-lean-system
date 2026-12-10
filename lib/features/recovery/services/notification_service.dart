@@ -360,9 +360,7 @@ class NotificationService {
         weekday <= DateTime.sunday;
         weekday++
       ) {
-        final minute = weekday == DateTime.sunday
-            ? sundayCheckInMinute(minutes)
-            : minutes;
+        final minute = minutes;
         if (checkInInQuietHours(prefs, minute)) continue;
         final delta = (weekday - now.weekday) % 7;
         tz.TZDateTime at(int days) => tz.TZDateTime(
@@ -430,48 +428,13 @@ class NotificationService {
       if (evenings.isNotEmpty || daily.isNotEmpty || urge != null) {
         await _initialize(requestPermission: true);
       }
-      final last = DateTime(
-        now.year,
-        now.month,
-        now.day + receiptLookbackDays + 7,
+      final plan = buildAdaptivePlanJson(
+        now: now,
+        evenings: evenings,
+        daily: daily,
+        urge: urge,
+        preferences: preferences,
       );
-      final private = preferences.hideSensitive;
-      final plan = jsonEncode({
-        'version': 2,
-        'lastDate': app_time.dateKey(last),
-        'private': private,
-        if (preferences.quietHoursEnabled)
-          'quiet': preferences.quietHours.toJson(),
-        'days': [
-          for (final day in evenings)
-            if (!day.answered)
-              {
-                'date': day.date,
-                'start': day.startMinute,
-                'end': day.endMinute,
-                'since': day.checkInSince,
-                'body': private ? neutralNotificationText.body : day.body,
-              },
-        ],
-        'daily': [
-          for (final notice in daily)
-            {
-              'date': localNoticeDate(notice.at),
-              'start': notice.at.hour * 60 + notice.at.minute,
-              'body': private ? neutralNotificationText.body : notice.body,
-            },
-        ],
-        if (urge != null)
-          'urge': {
-            'key': urge.event.id,
-            'start': urge.opens.millisecondsSinceEpoch,
-            'end': urge.expires.millisecondsSinceEpoch,
-            'since': urge.event.timestamp.millisecondsSinceEpoch,
-            'body': private
-                ? 'Your follow-up is due. Tap to answer now.'
-                : urge.body,
-          },
-      });
       await const MethodChannel(
         'no_lean/evening_check_in',
       ).invokeMethod<void>('replace', plan);
@@ -1302,4 +1265,51 @@ Future<AndroidScheduleMode> scheduleWithExactFallback({
   }
   await schedule(AndroidScheduleMode.inexactAllowWhileIdle);
   return AndroidScheduleMode.inexactAllowWhileIdle;
+}
+
+/// The JSON handed to the native alarm. Private mode carries only the neutral
+/// body, so nothing sensitive crosses the channel.
+@visibleForTesting
+String buildAdaptivePlanJson({
+  required DateTime now,
+  required List<AmbushDay> evenings,
+  required List<RealityNotice> daily,
+  required StrongCravingNotice? urge,
+  required NotificationPrefs preferences,
+}) {
+  final last = DateTime(now.year, now.month, now.day + receiptLookbackDays + 7);
+  final private = preferences.hideSensitive;
+  return jsonEncode({
+    'version': 2,
+    'lastDate': app_time.dateKey(last),
+    'private': private,
+    if (preferences.quietHoursEnabled) 'quiet': preferences.quietHours.toJson(),
+    'days': [
+      for (final day in evenings)
+        if (!day.answered)
+          {
+            'date': day.date,
+            'start': day.startMinute,
+            'end': day.endMinute,
+            'since': day.checkInSince,
+            'body': private ? neutralNotificationText.body : day.body,
+          },
+    ],
+    'daily': [
+      for (final notice in daily)
+        {
+          'date': localNoticeDate(notice.at),
+          'start': notice.at.hour * 60 + notice.at.minute,
+          'body': private ? neutralNotificationText.body : notice.body,
+        },
+    ],
+    if (urge != null)
+      'urge': {
+        'key': urge.event.id,
+        'start': urge.opens.millisecondsSinceEpoch,
+        'end': urge.expires.millisecondsSinceEpoch,
+        'since': urge.event.timestamp.millisecondsSinceEpoch,
+        'body': private ? neutralNotificationText.body : urge.body,
+      },
+  });
 }

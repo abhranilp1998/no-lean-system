@@ -67,6 +67,7 @@ import '../../zones/services/zone_entry_inbox.dart';
 import '../../taper/domain/taper_plan.dart';
 import '../../reality_check/domain/actionable_notices.dart';
 import '../../reality_check/domain/reality_check_state.dart';
+import '../../reality_check/domain/friend_lines.dart';
 import '../../reality_check/domain/reality_facts.dart';
 import '../../reality_check/domain/reality_notifications.dart';
 import '../../reality_check/domain/reality_stats.dart';
@@ -3147,10 +3148,34 @@ class RecoveryController extends ChangeNotifier {
   }
 
   /// Pick a factual safety card without moving the Home rotation.
-  Future<String?> drawAfterLogFact() async {
+  Future<String?> drawAfterLogFact({RelapseType? type}) async {
     if (!isLoaded || !realityCheck.afterLog) return null;
-    afterLogReceipt = afterLogReceipts(receipts).firstOrNull;
+    if (type != null && !type.isLean) {
+      // Benzo-only / alcohol-only: never a lean receipt, just the mixing
+      // fact that applies and SOS.
+      afterLogReceipt = null;
+      return switch (type) {
+        RelapseType.alcohol => 'danger_alcohol_mix',
+        RelapseType.benzo => 'danger_benzo_mix',
+        _ => 'danger_signs',
+      };
+    }
+    // Rotate by log count so each log shows the next receipt / safety fact
+    // without touching the Home deck.
+    final pool = afterLogReceipts(receipts);
+    afterLogReceipt = pool.isEmpty
+        ? null
+        : pool[realityStats.leanUses % pool.length];
     return afterLogFacts[realityStats.leanUses % afterLogFacts.length].id;
+  }
+
+  /// AP's line for the after-log sheet (null when lines are off). Rotates by
+  /// log count and leaves the Home rotation alone.
+  FriendLine? get afterLogFriend {
+    if (!realityCheck.friendLines) return null;
+    final lines = friendLinesFor(FriendPlace.afterLog);
+    if (lines.isEmpty) return null;
+    return lines[realityStats.leanUses % lines.length];
   }
 
   @visibleForTesting

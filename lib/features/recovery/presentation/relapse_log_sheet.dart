@@ -148,8 +148,10 @@ Future<void> showRelapseLogSheet(
         : slipsRecordedMessage(result.count),
     type: AppNoticeType.success,
   );
-  if (result.usedLean && !result.mixed && !result.openSos && context.mounted) {
-    await showRealityAfterLogSheet(context);
+  // Every logged use gets facts and SOS. A benzo-only or alcohol-only save
+  // gets the matching mixing fact, never a lean receipt.
+  if (!result.mixed && !result.openSos && context.mounted) {
+    await showRealityAfterLogSheet(context, type: result.otherType);
   }
 }
 
@@ -708,6 +710,9 @@ class _RelapseLogSheetState extends ConsumerState<RelapseLogSheet> {
             openSos: _openSosAfterSave,
             mixed: isMixedSave(entries.map((e) => e.effectiveType)),
             usedLean: entries.any((e) => e.effectiveType.isLean),
+            otherType: entries.any((e) => e.effectiveType.isLean)
+                ? null
+                : entries.first.effectiveType,
             multiDay: days != null,
             dayCount: days == null ? 0 : slotDays(days).length,
             tolerance: tolerance,
@@ -824,7 +829,7 @@ class _RelapseLogSheetState extends ConsumerState<RelapseLogSheet> {
                               ? 'Correct this one entry. Other days saved alongside it stay as they are.'
                               : days != null
                               ? 'Describe these days once. Every dose is saved as its own entry, so you can fix any single one later from History.'
-                              : 'Record what happened and when. Only a lean entry resets the lean timer.',
+                              : 'Record what happened without hiding it. Only a lean entry resets the lean timer; it does not erase the work already done.',
                           style: const TextStyle(height: 1.45),
                         ),
                         const SizedBox(height: 6),
@@ -1451,6 +1456,7 @@ class _RelapseSheetResult {
     required this.openSos,
     this.mixed = false,
     this.usedLean = false,
+    this.otherType,
     this.multiDay = false,
     this.dayCount = 0,
     this.tolerance,
@@ -1461,6 +1467,9 @@ class _RelapseSheetResult {
   final bool openSos;
   final bool mixed;
   final bool usedLean;
+
+  /// Set only for a save with no lean entry (benzo, alcohol, other).
+  final RelapseType? otherType;
   final bool multiDay;
   final ToleranceWarning? tolerance;
 }

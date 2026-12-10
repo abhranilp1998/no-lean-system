@@ -14,6 +14,10 @@ import 'package:no_lean/features/reality_check/presentation/reality_check_screen
 import 'package:no_lean/features/reality_check/presentation/reality_check_widgets.dart';
 import 'package:no_lean/features/recovery/application/recovery_controller.dart';
 import 'package:no_lean/features/recovery/application/recovery_provider.dart';
+import 'package:no_lean/features/recovery/domain/recovery_event.dart';
+import 'package:no_lean/features/recovery/domain/relapse_log_entry.dart';
+import 'package:no_lean/features/recovery/domain/risk_window.dart';
+import 'package:no_lean/features/reality_check/domain/receipts.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../support/recovery_fakes.dart';
@@ -264,7 +268,8 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('open')));
       await tester.runAsync(() => Future<void>.delayed(Duration.zero));
       await tester.pumpAndSettle();
-      expect(find.text('~ AP'), findsNothing);
+      // Fix 3: AP's line is back under the fact, signed.
+      expect(find.text('~ AP'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('reality-after-log-sos')),
         findsOneWidget,
@@ -401,12 +406,15 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('open')));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
-    expect(c.afterLogReceipt?.id, 'hour_cluster');
+    // The after-log receipt rotates with each log, so just check it is a
+    // factual one from his own log.
+    expect(c.afterLogReceipt, isNotNull);
+    expect(c.afterLogReceipt!.afterLogText, isNotNull);
     expect(
-      find.textContaining('uses were all between 7 and 9 PM.'),
+      find.textContaining(c.afterLogReceipt!.afterLogText!),
       findsOneWidget,
     );
-    expect(find.text('~ AP'), findsNothing);
+    expect(find.text('~ AP'), findsOneWidget);
     expect(find.byKey(const ValueKey('reality-after-log-sos')), findsOneWidget);
     await capture(tester, '10_after_log_receipt');
   });
@@ -460,11 +468,160 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
     await tester.pumpAndSettle();
     expect(c.homeReceipt?.id, 'hour_cluster');
+    expect(find.textContaining('Tonight is no different.'), findsOneWidget);
+    await capture(tester, '12_home_receipt_hours');
+  });
+
+  testWidgets('benzo-only log: mixing fact + SOS, no lean receipt', (
+    tester,
+  ) async {
+    final c = await pump(
+      tester,
+      Builder(
+        builder: (context) => Scaffold(
+          backgroundColor: Colors.black,
+          body: Center(
+            child: TextButton(
+              key: const ValueKey('open'),
+              onPressed: () =>
+                  showRealityAfterLogSheet(context, type: RelapseType.benzo),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+      state: receiptState(),
+      height: 900,
+    );
+    await tester.tap(find.byKey(const ValueKey('open')));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    expect(c.afterLogReceipt, isNull);
+    expect(find.byKey(const ValueKey('reality-after-log')), findsOneWidget);
     expect(
-      find.textContaining('Put your check-in ahead of the first one.'),
+      find.byKey(const ValueKey('reality-text-danger_benzo_mix')),
       findsOneWidget,
     );
-    await capture(tester, '12_home_receipt_hours');
+    // Never claims he logged lean when he only logged a benzo.
+    expect(find.textContaining('You logged lean'), findsNothing);
+    expect(find.text('YOUR DATA'), findsNothing);
+    expect(find.byKey(const ValueKey('reality-after-log-sos')), findsOneWidget);
+    expect(find.textContaining('hour_cluster'), findsNothing);
+    expect(find.textContaining('uses were all'), findsNothing);
+    await capture(tester, '14_after_log_benzo_only');
+  });
+
+  testWidgets('alcohol-only log: alcohol fact, no lean receipt', (
+    tester,
+  ) async {
+    final c = await pump(
+      tester,
+      Builder(
+        builder: (context) => Scaffold(
+          backgroundColor: Colors.black,
+          body: Center(
+            child: TextButton(
+              key: const ValueKey('open'),
+              onPressed: () =>
+                  showRealityAfterLogSheet(context, type: RelapseType.alcohol),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+      state: receiptState(),
+      height: 900,
+    );
+    await tester.tap(find.byKey(const ValueKey('open')));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    expect(c.afterLogReceipt, isNull);
+    expect(
+      find.textContaining('Alcohol hits the same breathing'),
+      findsWidgets,
+    );
+    expect(find.byKey(const ValueKey('reality-after-log-sos')), findsOneWidget);
+    await capture(tester, '15_after_log_alcohol_only');
+  });
+
+  testWidgets('after-log receipt, fact and AP line rotate between logs', (
+    tester,
+  ) async {
+    final base = receiptState();
+    final more = receiptState();
+    (more['events'] as List).add({
+      'id': 'extra-lean',
+      'type': 'relapse',
+      'timestamp': DateTime(2026, 12, 7, 20).toIso8601String(),
+      'metadata': {'relapseType': 'fullLean'},
+    });
+    final first = await pump(tester, const SizedBox(), state: base);
+    final factA = await tester.runAsync(() => first.drawAfterLogFact());
+    final receiptA = first.afterLogReceipt?.id;
+    final friendA = first.afterLogFriend?.id;
+    final second = await pump(tester, const SizedBox(), state: more);
+    final factB = await tester.runAsync(() => second.drawAfterLogFact());
+    expect(factB, isNot(factA));
+    expect(second.afterLogReceipt?.id, isNot(receiptA));
+    expect(second.afterLogFriend?.id, isNot(friendA));
+    // Rotating never touches the Home deck.
+    expect(second.realityCheck.currentFriendId, isNull);
+    await tester.runAsync(
+      () => second.setRealityCheckPrefs(friendLines: false),
+    );
+    expect(second.afterLogFriend, isNull);
+  });
+
+  testWidgets('Reality check screen keeps its opening line and AP subtitle', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      const RealityCheckScreen(),
+      state: receiptState(),
+      height: 1700,
+    );
+    expect(
+      find.text(
+        'No comfort. Sourced facts, your numbers where the app has them. Everything is on this phone.',
+      ),
+      findsOneWidget,
+    );
+    await capture(tester, '16_reality_screen_header');
+    final toggle = find.byKey(const ValueKey('reality-toggle-friend-lines'));
+    await tester.scrollUntilVisible(
+      toggle,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.textContaining('under the fact after a log'), findsOneWidget);
+    await capture(tester, '17_ap_toggle_subtitle');
+  });
+
+  test('restored receipt copy for Home and the list', () {
+    final r = computeReceipts(
+      events: [
+        for (final e in (receiptState()['events'] as List))
+          RecoveryEvent.fromJson(Map<String, dynamic>.from(e as Map)),
+      ],
+      now: fixtureNow,
+      riskWindow: const RiskWindow.defaultWindow(),
+    );
+    String text(ReceiptKind k) => r.firstWhere((x) => x.kind == k).text;
+    expect(text(ReceiptKind.hourCluster), endsWith('Tonight is no different.'));
+    expect(
+      text(ReceiptKind.silentEvenings),
+      endsWith('Silence is where it wins.'),
+    );
+    expect(text(ReceiptKind.sosWorks), endsWith('It works when you press it.'));
+    // The after-log wording stays plain.
+    for (final x in r) {
+      final a = x.afterLogText;
+      if (a == null) continue;
+      expect(a, isNot(contains('Silence is where it wins')));
+      expect(a, isNot(contains('Tonight is no different')));
+      expect(a, isNot(contains('It works when you press it')));
+    }
   });
 
   test('weight state is optional', () {
