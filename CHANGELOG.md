@@ -4,6 +4,23 @@ All notable changes to NO LEAN. Versions follow `MAJOR.MINOR.PATCH[-pre]+version
 (Flutter `version:` in `pubspec.yaml`). The Android `versionCode` only ever goes up,
 so every build installs over the previous one and keeps your data.
 
+## 1.8.1 (versionCode 27100) — 2026-12-10 — stable
+
+Fixes the mistakes Codex made in 1.8.0, and adds the BODY section. Same signing key,
+installs over 1.8.0 and keeps your data. No data format change (still app state **v21**, backup **v16**).
+
+### New
+- BODY: then vs now. Enter an old fit weight and today's weight and the app works out kilos gained, percent up, gain per month, and waist and BMI against the Asian risk lines. Comes with 9 sourced body facts and AP's "~ AP" lines. Shows on Home and in receipts, never right after a log and never in notifications.
+
+### Fixes
+- Risk window is back to 17:00–21:00 (Codex had moved it to 22:00), and Sunday reminders are back to their original time.
+- The "~ AP" line and the rotating receipts are back on the screen after a log. It no longer repeats the same receipt every time.
+- Benzo-only and alcohol-only logs now get the safety screen after logging, with SOS.
+- Two dropped hard-hitting lines are back, and the punchy receipt lines are back on Home.
+- Tell now defaults to lean when you don't say what you took. Other substances still never reset the lean timer.
+- One private-mode urge reminder that could give something away now stays neutral.
+- Custom alerts no longer clash with app-lock notifications. They have their own notification numbers, and rescheduling alerts no longer wipes the app lock's block and health notifications.
+
 ## 1.8.0 (versionCode 27000) — 2026-12-09 — stable
 
 First stable release since 1.6.1. Everything from 1.8.0-beta.1 and beta.2 is now
