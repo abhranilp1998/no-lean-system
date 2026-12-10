@@ -138,7 +138,7 @@ const friendLines = <FriendLine>[
     places: _homeOnly,
   ),
   FriendLine(
-    id: 'ap_14_mirror',
+    id: 'ap_14_look_at_you',
     text:
         '3 years ago people wanted to look like you. Now look at you. That\'s not age. That\'s the bottle.',
     places: _homeOnly,
@@ -156,13 +156,13 @@ const friendLines = <FriendLine>[
     places: _homeOnly,
   ),
   FriendLine(
-    id: 'ap_17_shirts',
+    id: 'ap_17_that_guy',
     text:
         '3 years ago you\'d never have let yourself get like this. What happened to that guy? You did.',
     places: _homeOnly,
   ),
   FriendLine(
-    id: 'ap_18_sofa',
+    id: 'ap_18_sedated',
     text:
         'Your body didn\'t quit on you. You quit on it. Every evening you sit there sedated is a vote.',
     places: _homeOnly,
