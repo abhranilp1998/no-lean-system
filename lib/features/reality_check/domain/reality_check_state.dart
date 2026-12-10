@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'body_baseline.dart';
 import 'friend_lines.dart';
 import 'reality_facts.dart';
 
@@ -61,6 +62,7 @@ class RealityCheckState {
     this.currentReceiptId,
     this.receiptSeen = const [],
     this.receiptCycle = 0,
+    this.body,
   });
 
   /// Rotating fact on Home.
@@ -102,6 +104,11 @@ class RealityCheckState {
   final String? currentReceiptId;
   final List<String> receiptSeen;
   final int receiptCycle;
+
+  /// Optional "fit" baseline for the then-vs-now body receipts. Null (the
+  /// default, and for every older state or backup) means no body receipts.
+  /// An additive key inside `realityCheck`: older builds ignore it.
+  final BodyBaseline? body;
 
   /// Home: 2 facts, then 1 AP line. With receipts on (and his data
   /// supporting at least one), the 2nd of every 3 is a receipt instead.
@@ -150,6 +157,8 @@ class RealityCheckState {
     String? currentReceiptId,
     List<String>? receiptSeen,
     int? receiptCycle,
+    BodyBaseline? body,
+    bool clearBody = false,
   }) => RealityCheckState(
     homeCard: homeCard ?? this.homeCard,
     afterLog: afterLog ?? this.afterLog,
@@ -169,6 +178,7 @@ class RealityCheckState {
     currentReceiptId: currentReceiptId ?? this.currentReceiptId,
     receiptSeen: receiptSeen ?? this.receiptSeen,
     receiptCycle: receiptCycle ?? this.receiptCycle,
+    body: clearBody ? null : (body ?? this.body),
   );
 
   bool needsRotation(DateTime now) =>
@@ -317,11 +327,19 @@ class RealityCheckState {
   RealityCheckState withoutWeight(String id) =>
       copyWith(weights: weights.where((w) => w.id != id).toList());
 
-  /// Imports merge weights by id; local preferences and rotation stay.
+  /// Imports merge weights by id; local preferences and rotation stay. The
+  /// body baseline is taken from the backup when this phone has none, or
+  /// when the backup's was edited later.
   RealityCheckState mergeImported(RealityCheckState other) {
     final ids = weights.map((w) => w.id).toSet();
+    final theirs = other.body;
+    final mine = body;
+    final takeBody =
+        theirs != null &&
+        (mine == null || theirs.updatedAt.isAfter(mine.updatedAt));
     return copyWith(
       weights: [...weights, ...other.weights.where((w) => ids.add(w.id))],
+      body: takeBody ? theirs : null,
     );
   }
 
@@ -344,6 +362,7 @@ class RealityCheckState {
     'currentReceiptId': currentReceiptId,
     'receiptSeen': receiptSeen,
     'receiptCycle': receiptCycle,
+    if (body != null) 'body': body!.toJson(),
   };
 
   /// Missing or malformed values fall back to defaults; never throws.
@@ -385,6 +404,7 @@ class RealityCheckState {
       weights: weights is List
           ? weights.map(WeightEntry.fromJson).whereType<WeightEntry>().toList()
           : const [],
+      body: BodyBaseline.fromJson(raw['body']),
     );
   }
 }

@@ -12,6 +12,17 @@ import '../../support/recovery_fakes.dart';
 
 final now = DateTime(2026, 12, 8, 21);
 
+const bodyLineIds = {
+  'ap_13_fittest_guy',
+  'ap_14_look_at_you',
+  'ap_15_you_let_it',
+  'ap_16_stud',
+  'ap_17_that_guy',
+  'ap_18_sedated',
+  'ap_19_no_excuses',
+  'ap_20_comeback',
+};
+
 final substance = RegExp(
   r'\b(lean|codeine|syrups?|opioids?|benzos?|promethazine|chlorpheniramine|morphine|drugs?|ndps|addict\w*|overdose|alcohol|weed|ganja)\b',
   caseSensitive: false,
@@ -25,14 +36,33 @@ final helpline = RegExp(
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  test('about 12 starter lines, unique ids, every line in-app', () {
-    expect(friendLines.length, inInclusiveRange(10, 14));
-    expect(friendLinesById.length, friendLines.length);
-    for (final l in friendLines) {
-      expect(l.text.trim(), isNotEmpty);
-      expect(l.places.contains(FriendPlace.home), isTrue, reason: l.id);
-      expect(l.places.contains(FriendPlace.afterLog), isTrue, reason: l.id);
+  test(
+    'about 12 starter lines plus 8 body lines, unique ids, every line in-app',
+    () {
+      final body = friendLines.where((l) => bodyLineIds.contains(l.id));
+      final starter = friendLines.where((l) => !bodyLineIds.contains(l.id));
+      expect(starter.length, inInclusiveRange(10, 14));
+      expect(body.length, bodyLineIds.length);
+      expect(friendLinesById.length, friendLines.length);
+      for (final l in friendLines) {
+        expect(l.text.trim(), isNotEmpty);
+        expect(l.places.contains(FriendPlace.home), isTrue, reason: l.id);
+      }
+      for (final l in starter) {
+        expect(l.places.contains(FriendPlace.afterLog), isTrue, reason: l.id);
+      }
+    },
+  );
+
+  test('body lines are Home only: never after a log, never a notification', () {
+    for (final id in bodyLineIds) {
+      final l = friendLinesById[id]!;
+      expect(l.places, {FriendPlace.home}, reason: id);
     }
+    final after = friendLinesFor(FriendPlace.afterLog).map((l) => l.id);
+    final notify = friendLinesFor(FriendPlace.notification).map((l) => l.id);
+    expect(after.toSet().intersection(bodyLineIds), isEmpty);
+    expect(notify.toSet().intersection(bodyLineIds), isEmpty);
   });
 
   test('no phone-like numbers, helplines or insults in AP lines', () {

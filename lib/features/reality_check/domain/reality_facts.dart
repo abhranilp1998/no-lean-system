@@ -241,6 +241,43 @@ const _who2009 = FactSource(
   'https://www.ncbi.nlm.nih.gov/books/NBK143185/',
 );
 
+const _sprite = FactSource(
+  'Coca-Cola US: Sprite Original nutrition facts (12 fl oz can)',
+  'https://www.coca-cola.com/us/en/brands/sprite/products/original',
+);
+const _ahaSugar = FactSource(
+  'American Heart Association: Added Sugars (reviewed 2024)',
+  'https://www.heart.org/en/healthy-living/healthy-eating/eat-smart/sugar/added-sugars',
+);
+const _ratliff = FactSource(
+  'Ratliff JC et al. Prescription H1 antihistamine use and obesity (NHANES). Obesity 2010',
+  'https://pmc.ncbi.nlm.nih.gov/articles/PMC3221329/',
+);
+const _opiad = FactSource(
+  'Palliative Care Network of Wisconsin, Fast Fact #284: Opioid-Induced Androgen Deficiency (2025)',
+  'https://www.mypcnow.org/fast-fact/opioid-induced-androgen-deficiency/',
+);
+const _cappuccio = FactSource(
+  'Cappuccio FP et al. Meta-analysis of short sleep duration and obesity. Sleep 2008',
+  'https://pmc.ncbi.nlm.nih.gov/articles/PMC2398753/',
+);
+const _whoAsianBmi = FactSource(
+  'WHO expert consultation. Appropriate body-mass index for Asian populations. Lancet 2004',
+  'https://pubmed.ncbi.nlm.nih.gov/14726171/',
+);
+const _idfWaist = FactSource(
+  'IDF consensus worldwide definition of the metabolic syndrome (2006)',
+  'https://idf.org/media/uploads/2023/05/attachments-30.pdf',
+);
+const _whoActivity = FactSource(
+  'WHO fact sheet: Physical activity',
+  'https://www.who.int/news-room/fact-sheets/detail/physical-activity',
+);
+const _seaborne = FactSource(
+  'Seaborne RA et al. Human skeletal muscle possesses an epigenetic memory of hypertrophy. Sci Rep 2018',
+  'https://www.nature.com/articles/s41598-018-20287-3',
+);
+
 const realityFacts = <RealityFact>[
   // BODY, FAT & TEETH
   RealityFact(
@@ -286,6 +323,64 @@ const realityFacts = <RealityFact>[
         'You weighed {weightFirst} on {weightFirstDate}. Now {weightNow}. That is {weightChange}.',
     notifyText: 'Step on the scale and log it. Numbers don\'t argue.',
     sources: [_own],
+  ),
+  // BODY: fit then, fat now (sources: docs/reality-check-research.md §1b).
+  // In-app only: no notifyText, so none of these is ever a notification.
+  RealityFact(
+    id: 'body_soda_can',
+    category: RealityCategory.body,
+    text:
+        'One 355 ml can of Sprite: 140 kcal and 38 g of sugar, by Coca-Cola\'s own label. The American Heart Association\'s limit for a man is about 9 teaspoons (150 kcal) of added sugar a day. One can of mixer nearly uses up the whole day.',
+    sources: [_sprite, _ahaSugar],
+  ),
+  RealityFact(
+    id: 'body_antihistamine',
+    category: RealityCategory.body,
+    text:
+        'The other half of the bottle is an antihistamine (promethazine, or chlorpheniramine in Indian syrups). In a US survey, adults on prescription antihistamines weighed more, had bigger waists and had 55% higher odds of being overweight.',
+    sources: [_ratliff, _phensedyl],
+  ),
+  RealityFact(
+    id: 'body_low_t_fat',
+    category: RealityCategory.body,
+    text:
+        'Opioids drag testosterone down. Doctors list what that does: weight gain, fatigue, less muscle and more body fat.',
+    sources: [_opiad, _bawor],
+  ),
+  RealityFact(
+    id: 'body_sleep_fat',
+    category: RealityCategory.body,
+    text:
+        'Across 604,509 adults, short sleepers had 1.55 times the odds of obesity. Each hour of sleep lost went with about 0.35 more BMI points.',
+    sources: [_cappuccio],
+  ),
+  RealityFact(
+    id: 'body_asian_bmi',
+    category: RealityCategory.body,
+    text:
+        'Asian bodies carry more fat at the same BMI. WHO marks 23 as increased risk and 27.5 as high risk for Asian people, not the usual 25 and 30.',
+    sources: [_whoAsianBmi],
+  ),
+  RealityFact(
+    id: 'body_waist_90',
+    category: RealityCategory.body,
+    text:
+        'For South Asian men, a waist of 90 cm or more is central obesity by the International Diabetes Federation\'s definition. Measure yours.',
+    sources: [_idfWaist],
+  ),
+  RealityFact(
+    id: 'body_gain_maths',
+    category: RealityCategory.body,
+    text:
+        'Every kilo you put on is roughly 7,700 kcal you ate and never burned. Set your fit weight and the app does the sum for you.',
+    sources: [_hall],
+  ),
+  RealityFact(
+    id: 'body_inactive',
+    category: RealityCategory.body,
+    text:
+        'WHO\'s minimum for adults is 150 minutes of moderate activity a week. Nearly a third of adults miss it. Hours sedated on the sofa count for nothing.',
+    sources: [_whoActivity],
   ),
   RealityFact(
     id: 'body_gut',
@@ -714,6 +809,13 @@ const realityFacts = <RealityFact>[
     text:
         'Doctor-led treatment with buprenorphine or methadone is WHO-recommended for opioid dependence. A psychiatrist or de-addiction doctor can start it.',
     sources: [_who2009],
+  ),
+  RealityFact(
+    id: 'back_muscle_memory',
+    category: RealityCategory.comeback,
+    text:
+        'Muscle remembers. In a small 2018 study, men lifted for 7 weeks, stopped for 7 until the muscle was gone, then lifted again. The second round built the most. The fit version of you is not gone. It is waiting.',
+    sources: [_seaborne],
   ),
   RealityFact(
     id: 'back_record',

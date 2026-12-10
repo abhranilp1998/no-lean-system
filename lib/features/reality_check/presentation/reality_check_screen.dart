@@ -13,6 +13,7 @@ import '../domain/reality_stats.dart';
 import '../domain/receipts.dart';
 import '../domain/recovery_receipts.dart';
 import '../../reflection/presentation/fix_your_life_screen.dart';
+import 'body_baseline_screen.dart';
 import 'reality_check_widgets.dart';
 
 /// Every fact, grouped by category, each with its source. Works offline.
@@ -283,6 +284,10 @@ class RealityCheckScreen extends ConsumerWidget {
               style: eyebrowStyle.copyWith(color: realityColor(category)),
             ),
             const SizedBox(height: 8),
+            if (category == RealityCategory.body) ...[
+              const BodyThenNowCard(),
+              const SizedBox(height: 8),
+            ],
             for (final fact in realityFacts.where(
               (f) => f.category == category,
             ))
