@@ -66,6 +66,7 @@ import '../../dates/domain/high_risk_dates.dart'
 import '../../zones/services/zone_entry_inbox.dart';
 import '../../taper/domain/taper_plan.dart';
 import '../../reality_check/domain/actionable_notices.dart';
+import '../../reality_check/domain/body_baseline.dart';
 import '../../reality_check/domain/reality_check_state.dart';
 import '../../reality_check/domain/friend_lines.dart';
 import '../../reality_check/domain/reality_facts.dart';
@@ -3100,6 +3101,24 @@ class RecoveryController extends ChangeNotifier {
   List<Receipt> get receipts {
     if (!realityCheck.receipts) return const [];
     final stats = realityStats;
+    return [..._logReceipts(stats), ...bodyReceipts];
+  }
+
+  /// Then-vs-now body receipts from his own baseline and weight log. In-app
+  /// only (they carry no after-log or notification wording).
+  List<Receipt> get bodyReceipts {
+    if (!realityCheck.receipts) return const [];
+    final uses = events.where(isLeanUse).map((e) => e.timestamp).toList()
+      ..sort();
+    return computeBodyReceipts(
+      baseline: realityCheck.body,
+      weights: realityCheck.weights,
+      now: _now(),
+      firstLeanUse: uses.isEmpty ? null : uses.first,
+    );
+  }
+
+  List<Receipt> _logReceipts(RealityStats stats) {
     return computeReceipts(
       events: events,
       now: _now(),
@@ -3212,6 +3231,17 @@ class RecoveryController extends ChangeNotifier {
 
   Future<void> removeWeight(String id) => _transaction(() {
     realityCheck = realityCheck.withoutWeight(id);
+  });
+
+  /// Saves (or with null clears) his private "fit" baseline. Throws
+  /// [ArgumentError] when a value is out of range.
+  Future<void> setBodyBaseline(BodyBaseline? baseline) => _transaction(() {
+    if (baseline != null && !baseline.isValid(_now())) {
+      throw ArgumentError('Check the numbers: one is out of range.');
+    }
+    realityCheck = baseline == null
+        ? realityCheck.copyWith(clearBody: true)
+        : realityCheck.copyWith(body: baseline);
   });
 
   /// Next 7 days of fact notifications, or none when off. Quiet hours mute.

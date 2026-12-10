@@ -46,6 +46,10 @@ enum ReceiptKind {
   lateNight,
   topTrigger,
   zoneToUse,
+
+  /// Then vs now from his own body baseline (body_baseline.dart). In-app
+  /// only: never after a log, never in a notification.
+  body,
 }
 
 class Receipt {

@@ -56,6 +56,10 @@ const _everywhere = {
 // In-app only: this line says "bottle", so it is not sent as a notification.
 const _inAppOnly = {FriendPlace.home, FriendPlace.afterLog};
 
+// Body lines: Home only. Never right after a log (no shaming there) and
+// never on a lock screen.
+const _homeOnly = {FriendPlace.home};
+
 const friendLines = <FriendLine>[
   FriendLine(
     id: 'ap_01_built_this',
@@ -125,6 +129,55 @@ const friendLines = <FriendLine>[
     text:
         'I don\'t need you to fix everything today. I need you to not do it today. Just today.',
     places: _everywhere,
+  ),
+  // Fit then, fat now. Home only.
+  FriendLine(
+    id: 'ap_13_fittest_guy',
+    text:
+        '3 years ago you were the fittest guy in the room. Look what the bottle bought you.',
+    places: _homeOnly,
+  ),
+  FriendLine(
+    id: 'ap_14_mirror',
+    text:
+        '3 years ago people wanted to look like you. Now look at you. That\'s not age. That\'s the bottle.',
+    places: _homeOnly,
+  ),
+  FriendLine(
+    id: 'ap_15_you_let_it',
+    text:
+        'Nobody took the fit you away. You handed it over, one bottle at a time.',
+    places: _homeOnly,
+  ),
+  FriendLine(
+    id: 'ap_16_stud',
+    text:
+        'You were a stud. I remember. Don\'t tell me that guy is gone. You just stopped showing up for him.',
+    places: _homeOnly,
+  ),
+  FriendLine(
+    id: 'ap_17_shirts',
+    text:
+        '3 years ago you\'d never have let yourself get like this. What happened to that guy? You did.',
+    places: _homeOnly,
+  ),
+  FriendLine(
+    id: 'ap_18_sofa',
+    text:
+        'Your body didn\'t quit on you. You quit on it. Every evening you sit there sedated is a vote.',
+    places: _homeOnly,
+  ),
+  FriendLine(
+    id: 'ap_19_no_excuses',
+    text:
+        'Don\'t blame your metabolism, your job or your age. You know what changed. So do I.',
+    places: _homeOnly,
+  ),
+  FriendLine(
+    id: 'ap_20_comeback',
+    text:
+        'You built that body once. You can build it again. It starts with not drinking it away tonight.',
+    places: _homeOnly,
   ),
 ];
 
