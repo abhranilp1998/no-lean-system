@@ -9,7 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:no_lean/core/theme/app_theme.dart';
 import 'package:no_lean/features/companion/presentation/companion_common.dart';
-import 'package:no_lean/features/reality_check/domain/reality_check_state.dart';
 import 'package:no_lean/features/reality_check/domain/body_baseline.dart';
 import 'package:no_lean/features/reality_check/presentation/body_baseline_screen.dart';
 import 'package:no_lean/features/reality_check/presentation/reality_check_screen.dart';
